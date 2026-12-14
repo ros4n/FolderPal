@@ -102,11 +102,39 @@ pub enum RuleSpec {
         depth: usize,
     },
     NoDuplicates,
+    RequiredPaths {
+        paths: Vec<String>,
+    },
+    ForbiddenPaths {
+        paths: Vec<String>,
+    },
+    MaxFiles {
+        count: u64,
+    },
+    MinFiles {
+        count: u64,
+    },
+    MaxTotalSize {
+        bytes: u64,
+    },
+    NoEmptyFolders,
+    Lowercase,
+    Uppercase,
+    PathPattern {
+        pattern: String,
+    },
+    MaxAge {
+        days: i64,
+    },
+    ModifiedBefore {
+        timestamp: i64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
+    pub target: String,
     pub id: i64,
     /// `None` applies the rule to every watched folder.
     pub folder_id: Option<i64>,
@@ -122,6 +150,7 @@ pub struct Rule {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleInput {
+    pub target: String,
     pub id: Option<i64>,
     pub folder_id: Option<i64>,
     pub name: String,

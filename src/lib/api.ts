@@ -56,6 +56,13 @@ export interface SearchHit extends FileEvent {
 }
 
 export type RuleSpec =
+  | { type: "required_paths" | "forbidden_paths"; paths: string[] }
+  | { type: "max_files" | "min_files"; count: number }
+  | { type: "max_total_size"; bytes: number }
+  | { type: "path_pattern"; pattern: string }
+  | { type: "max_age"; days: number }
+  | { type: "modified_before"; timestamp: number }
+  | { type: "lowercase" | "uppercase" | "no_empty_folders" }
   | { type: "filename_pattern"; pattern: string; mode: "must" | "must_not" }
   | { type: "allowed_extensions"; extensions: string[] }
   | { type: "forbidden_extensions"; extensions: string[] }
@@ -66,6 +73,7 @@ export type RuleSpec =
   | { type: "no_duplicates" };
 
 export interface RuleInput {
+  target: "file" | "folder";
   id: number | null;
   folderId: number | null;
   name: string;
@@ -142,8 +150,13 @@ export const api = {
   deliveryPlan: (folderId: number) => invoke<DeliveryPlan>("delivery_plan", { folderId }),
   deliveryApply: (folderId: number, token: string) => invoke<void>("delivery_apply", { folderId, token }),
   deliveryUndo: (folderId: number) => invoke<void>("delivery_undo", { folderId }),
-  exportDeliveryReport: (id: number, path: string, files: string[], brand: string, template: "midnight" | "forest" | "graphite") =>
-    invoke<string>("export_delivery_report", { id, path, files, brand, template }),
+  exportDeliveryReport: (
+    id: number,
+    path: string,
+    files: string[],
+    brand: string,
+    template: "midnight" | "forest" | "graphite",
+  ) => invoke<string>("export_delivery_report", { id, path, files, brand, template }),
   verifyDeliveryReport: (manifestPath: string, pdfPath: string) =>
     invoke<string>("verify_delivery_report", { manifestPath, pdfPath }),
   getStatus: () => invoke<Status>("get_status"),
@@ -165,7 +178,8 @@ export const api = {
   clearResolvedViolations: () => invoke<void>("clear_resolved_violations"),
 
   listSessions: () => invoke<Session[]>("list_sessions"),
-  startSession: (name: string, note: string, protect = false) => invoke<Session>("start_session", { name, note, protect }),
+  startSession: (name: string, note: string, protect = false) =>
+    invoke<Session>("start_session", { name, note, protect }),
   stopSession: () => invoke<void>("stop_session"),
   deleteSession: (id: number) => invoke<void>("delete_session", { id }),
   sessionStats: (id: number) => invoke<SessionStats>("session_stats", { id }),

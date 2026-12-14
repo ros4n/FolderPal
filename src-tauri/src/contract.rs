@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use tauri::{AppHandle, Emitter};
-use walkdir::WalkDir;
 
 use crate::db;
 use crate::error::Result;
@@ -36,32 +35,7 @@ pub struct IndexEntry {
     pub hash: Option<String>,
 }
 
-/// Stores the entry and returns the content hash it replaced, if any.
-fn upsert_index(conn: &Connection, folder_id: i64, entry: &IndexEntry) -> Result<Option<String>> {
-    let previous: Option<Option<String>> = conn
-        .query_row(
-            "SELECT hash FROM file_index WHERE path = ?1",
-            [&entry.path],
-            |r| r.get(0),
-        )
-        .optional()?;
-    conn.execute(
-        "INSERT INTO file_index(path, folder_id, size, mtime, created, hash)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(path) DO UPDATE SET folder_id = excluded.folder_id, size = excluded.size,
-             mtime = excluded.mtime, created = excluded.created, hash = excluded.hash",
-        params![
-            entry.path,
-            folder_id,
-            entry.size as i64,
-            entry.mtime,
-            entry.created,
-            entry.hash
-        ],
-    )?;
-    Ok(previous.flatten())
-}
-
+use crate::catalog::upsert_index;
 /// The oldest other file in the folder with the same content, which makes `entry` the duplicate.
 fn original_of(conn: &Connection, folder_id: i64, entry: &IndexEntry) -> Result<Option<String>> {
     let Some(hash) = entry.hash.as_deref().filter(|_| entry.size > 0) else {
@@ -69,8 +43,8 @@ fn original_of(conn: &Connection, folder_id: i64, entry: &IndexEntry) -> Result<
     };
     Ok(conn
         .query_row(
-            "SELECT path FROM file_index
-             WHERE folder_id = ?1 AND hash = ?2 AND path <> ?3
+            "SELECT path FROM files
+             WHERE is_dir=0 AND folder_id = ?1 AND hash = ?2 AND path <> ?3
                AND (created < ?4 OR (created = ?4 AND path < ?3))
              ORDER BY created, path LIMIT 1",
             params![folder_id, hash, entry.path, entry.created],
@@ -88,18 +62,106 @@ fn evaluate(conn: &Connection, cfg: &Config, folder: &Folder, entry: &IndexEntry
         depth: cfg.depth(folder, &entry.path),
     };
     let mut findings = Vec::new();
-    for compiled in cfg.rules.iter().filter(|r| r.applies(folder.id, file_name)) {
+    for compiled in cfg
+        .rules
+        .iter()
+        .filter(|r| r.rule.target == "file" && r.applies(folder.id, file_name))
+    {
         let message = if compiled.rule.spec == RuleSpec::NoDuplicates {
             original_of(conn, folder.id, entry)?
                 .map(|original| format!("Duplicate of {}", util::file_name(&original)))
         } else {
-            compiled.check(&facts)
+            compiled.contextual(&facts, &entry.path, entry.mtime)
         };
         if let Some(message) = message {
             findings.push((compiled.rule.id, message, compiled.rule.severity.clone()));
         }
     }
     sync_violations(conn, folder.id, &entry.path, findings)
+}
+
+fn folder_checks(c: &Connection, cfg: &Config) -> Result<Delta> {
+    crate::catalog::rollup(c)?;
+    let mut delta = Delta::default();
+    for w in cfg.folders.iter().filter(|w| w.folder.enabled) {
+        let f = &w.folder;
+        let rules: Vec<_> = cfg
+            .rules
+            .iter()
+            .filter(|r| {
+                r.rule.target == "folder"
+                    && r.rule.enabled
+                    && r.rule.folder_id.is_none_or(|id| id == f.id)
+            })
+            .collect();
+        if rules.is_empty() && !c.prepare("SELECT 1 FROM violations v JOIN rules r ON r.id=v.rule_id WHERE v.folder_id=? AND r.target='folder' AND v.resolved_at IS NULL")?.exists([f.id])?{continue}
+        let mut stmt=c.prepare("SELECT p,coalesce(bytes,0),coalesce(count,0) FROM (SELECT path p FROM files WHERE folder_id=?1 AND is_dir UNION SELECT ?2) LEFT JOIN dir_totals ON dir_totals.path=p")?;
+        let rows = stmt.query_map(params![f.id, f.path], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, u64>(1)?,
+                r.get::<_, u64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (path, size, n) = row?;
+            let root = util::eq_path(&path, &f.path);
+            let file_name = util::file_name(&path);
+            let mut findings = vec![];
+            for rule in rules.iter().filter(|r| r.applies(f.id, file_name)) {
+                use RuleSpec::*;
+                let message = match &rule.rule.spec {
+                    RequiredPaths { paths } | ForbiddenPaths { paths } if root => {
+                        let required = matches!(rule.rule.spec, RequiredPaths { .. });
+                        let mut bad = vec![];
+                        for p in paths {
+                            if c.prepare("SELECT 1 FROM files WHERE folder_id=? AND path=?")?
+                                .exists(params![
+                                    f.id,
+                                    util::norm(&std::path::Path::new(&path).join(p))
+                                ])?
+                                != required
+                            {
+                                bad.push(p.as_str());
+                            }
+                        }
+                        (!bad.is_empty()).then(|| {
+                            format!(
+                                "{} {}",
+                                if required { "Missing" } else { "Forbidden" },
+                                bad.join(", ")
+                            )
+                        })
+                    }
+                    MaxFiles { count } if root && n > *count => {
+                        Some(format!("{n} files exceed limit {count}"))
+                    }
+                    MinFiles { count } if root && n < *count => {
+                        Some(format!("{n} files below minimum {count}"))
+                    }
+                    MaxTotalSize { bytes } if root && size > *bytes => {
+                        Some(format!("{size} bytes exceed limit {bytes}"))
+                    }
+                    NoEmptyFolders if n == 0 => Some("Folder contains no files".into()),
+                    _ if !root => rule.contextual(
+                        &Facts {
+                            file_name,
+                            size,
+                            depth: 0,
+                        },
+                        &path,
+                        0,
+                    ),
+                    _ => None,
+                };
+                if let Some(msg) = message {
+                    findings.push((rule.rule.id, msg, rule.rule.severity.clone()))
+                }
+            }
+            delta.merge(sync_violations(c, f.id, &path, findings)?);
+        }
+    }
+    Ok(delta)
 }
 
 fn sync_violations(
@@ -119,12 +181,18 @@ fn sync_violations(
     let now = util::now_ms();
     for (id, rule_id, _, _) in &open {
         if !findings.iter().any(|(found, _, _)| found == rule_id) {
-            conn.execute("UPDATE violations SET resolved_at = ?1 WHERE id = ?2", params![now, id])?;
+            conn.execute(
+                "UPDATE violations SET resolved_at = ?1 WHERE id = ?2",
+                params![now, id],
+            )?;
             delta.changed = true;
         }
     }
     for (rule_id, message, severity) in findings {
-        match open.iter().find(|(_, open_rule, _, _)| *open_rule == rule_id) {
+        match open
+            .iter()
+            .find(|(_, open_rule, _, _)| *open_rule == rule_id)
+        {
             Some((id, _, old_message, old_severity)) => {
                 if *old_message != message || *old_severity != severity {
                     conn.execute(
@@ -162,8 +230,8 @@ fn recheck_hash(
     };
     let entries: Vec<IndexEntry> = {
         let mut stmt = conn.prepare_cached(
-            "SELECT path, size, mtime, created, hash FROM file_index
-             WHERE folder_id = ?1 AND hash = ?2",
+            "SELECT path, size, mtime, created, hash FROM files
+             WHERE is_dir=0 AND folder_id = ?1 AND hash = ?2",
         )?;
         let rows = stmt.query_map(params![folder_id, hash], |r| {
             Ok(IndexEntry {
@@ -185,11 +253,19 @@ fn recheck_hash(
 }
 
 /// Indexes and validates a single file, then re-checks files whose duplicate status it affects.
-pub fn check_file(conn: &Connection, cfg: &Config, folder: &Folder, entry: &IndexEntry) -> Result<Delta> {
-    let previous = upsert_index(conn, folder.id, entry)?;
+pub fn check_file(
+    conn: &Connection,
+    cfg: &Config,
+    folder: &Folder,
+    entry: &IndexEntry,
+) -> Result<Delta> {
+    let previous = upsert_index(conn, folder.id, entry, false)?;
     let mut delta = evaluate(conn, cfg, folder, entry)?;
     if previous != entry.hash {
-        for hash in [previous.as_deref(), entry.hash.as_deref()].into_iter().flatten() {
+        for hash in [previous.as_deref(), entry.hash.as_deref()]
+            .into_iter()
+            .flatten()
+        {
             delta.merge(recheck_hash(conn, cfg, folder.id, hash, Some(&entry.path))?);
         }
     }
@@ -203,14 +279,14 @@ pub fn remove_path(conn: &Connection, cfg: &Config, path: &str) -> Result<Delta>
     let range = "(path = ?1 OR (path > ?2 AND path < ?3))";
     let hashes: Vec<(i64, String)> = {
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT DISTINCT folder_id, hash FROM file_index
+            "SELECT DISTINCT folder_id, hash FROM files
              WHERE {range} AND hash IS NOT NULL"
         ))?;
         let rows = stmt.query_map(params![path, low, high], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     conn.execute(
-        &format!("DELETE FROM file_index WHERE {range}"),
+        &format!("DELETE FROM files WHERE {range}"),
         params![path, low, high],
     )?;
     let resolved = conn.execute(
@@ -238,7 +314,20 @@ pub struct Observed<'a> {
 }
 
 /// Applies one live filesystem change to the index and the violation list.
+#[cfg(test)]
 pub fn apply_change(state: &AppState, cfg: &Config, change: Observed) -> Result<Delta> {
+    let mut delta = apply_pending(state, cfg, change)?;
+    delta.merge(finish_batch(state, cfg)?);
+    Ok(delta)
+}
+pub fn finish_batch(state: &AppState, cfg: &Config) -> Result<Delta> {
+    let mut c = state.db();
+    let tx = c.transaction()?;
+    let delta = folder_checks(&tx, cfg)?;
+    tx.commit()?;
+    Ok(delta)
+}
+pub fn apply_pending(state: &AppState, cfg: &Config, change: Observed) -> Result<Delta> {
     let mut delta = Delta::default();
     let mut rescan: Option<&Folder> = None;
     {
@@ -257,6 +346,7 @@ pub fn apply_change(state: &AppState, cfg: &Config, change: Observed) -> Result<
                 delta.merge(check_file(&tx, cfg, folder, entry)?);
             }
         }
+
         tx.commit()?;
     }
     if let Some(folder) = rescan {
@@ -267,78 +357,58 @@ pub fn apply_change(state: &AppState, cfg: &Config, change: Observed) -> Result<
 
 /// Walks `start` (the folder root or a directory inside it), refreshes the index and validates
 /// every file. With `prune`, entries for files that no longer exist are dropped.
-pub fn scan_tree(state: &AppState, cfg: &Config, folder: &Folder, start: &str, prune: bool) -> Result<Delta> {
+pub fn scan_tree(
+    state: &AppState,
+    cfg: &Config,
+    folder: &Folder,
+    start: &str,
+    prune: bool,
+) -> Result<Delta> {
     let mut delta = Delta::default();
     let is_root = util::eq_path(start, &folder.path);
-    if !is_root && !folder.recursive {
-        return Ok(delta);
-    }
-    let need_hash = cfg.needs_hash(folder.id);
-    let max_hash = cfg.max_hash_bytes();
-    let mut entries = Vec::new();
-    let walker = WalkDir::new(start)
-        .min_depth(1)
-        .max_depth(if folder.recursive { usize::MAX } else { 1 })
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !cfg.is_ignored_name(&e.file_name().to_string_lossy()));
-    for item in walker {
-        let item = item.map_err(|err| crate::error::Error::msg(err.to_string()))?;
-        if !item.file_type().is_file() {
-            continue;
-        }
-        let meta = item.metadata().map_err(|err| crate::error::Error::msg(err.to_string()))?;
-        let path = util::norm(item.path());
-        let (mtime, created) = util::times(&meta);
-        let size = meta.len();
-        let known: Option<(i64, i64, Option<String>)> = state
-            .db()
-            .query_row(
-                "SELECT size, mtime, hash FROM file_index WHERE path = ?1",
-                [&path],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let hash = if need_hash && size > 0 && size <= max_hash {
-            match known {
-                Some((s, m, Some(hash))) if s == size as i64 && m == mtime => Some(hash),
-                _ => util::hash_file(&path).ok(),
-            }
-        } else {
-            None
-        };
-        entries.push(IndexEntry {
-            path,
-            size,
-            mtime,
-            created,
-            hash,
-        });
-    }
-
+    let generation = state.cancel.load(Ordering::Relaxed);
+    let (entries, dirs) = crate::catalog::walk(state, cfg, folder, start, is_root)?;
     let mut conn = state.db();
     let tx = conn.transaction()?;
     // Index everything first so duplicate detection sees the whole folder, then validate.
     let mut affected_hashes = HashSet::new();
-    for entry in &entries {
-        let previous = upsert_index(&tx, folder.id, entry)?;
-        if !prune && previous != entry.hash {
-            affected_hashes.extend([previous, entry.hash.clone()].into_iter().flatten());
+    for chunk in dirs.chunks(256) {
+        if state.cancel.load(Ordering::Relaxed) != generation {
+            return Err(crate::error::Error::msg("Scan cancelled"));
+        }
+        for dir in chunk {
+            upsert_index(&tx, folder.id, dir, true)?;
+        }
+    }
+    for batch in entries.chunks(256) {
+        if state.cancel.load(Ordering::Relaxed) != generation {
+            return Err(crate::error::Error::msg("Scan cancelled"));
+        }
+        for entry in batch {
+            let previous = upsert_index(&tx, folder.id, entry, false)?;
+            if !prune && previous != entry.hash {
+                affected_hashes.extend([previous, entry.hash.clone()].into_iter().flatten());
+            }
         }
     }
     if prune {
-        let seen: HashSet<String> = entries.iter().map(|e| e.path.to_lowercase()).collect();
+        let seen: HashSet<String> = entries
+            .iter()
+            .chain(&dirs)
+            .map(|e| e.path.to_lowercase())
+            .collect();
         let indexed: Vec<String> = {
-            let mut stmt = tx.prepare("SELECT path FROM file_index WHERE folder_id = ?1")?;
+            let mut stmt = tx.prepare("SELECT path FROM files WHERE folder_id = ?1")?;
             let rows = stmt.query_map([folder.id], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         for stale in indexed.iter().filter(|p| !seen.contains(&p.to_lowercase())) {
-            tx.execute("DELETE FROM file_index WHERE path = ?1", [stale])?;
+            tx.execute("DELETE FROM files WHERE path = ?1", [stale])?;
         }
         let resolved = tx.execute(
             "UPDATE violations SET resolved_at = ?1
              WHERE folder_id = ?2 AND resolved_at IS NULL
-               AND path NOT IN (SELECT path FROM file_index WHERE folder_id = ?2)",
+               AND path <> (SELECT path FROM folders WHERE id=?2) AND path NOT IN (SELECT path FROM files WHERE folder_id = ?2)",
             params![util::now_ms(), folder.id],
         )?;
         delta.changed |= resolved > 0;
@@ -349,6 +419,8 @@ pub fn scan_tree(state: &AppState, cfg: &Config, folder: &Folder, start: &str, p
     for hash in affected_hashes {
         delta.merge(recheck_hash(&tx, cfg, folder.id, &hash, None)?);
     }
+    tx.execute("INSERT OR IGNORE INTO dirty VALUES(?)", [&folder.path])?;
+    delta.merge(folder_checks(&tx, cfg)?);
     tx.commit()?;
     Ok(delta)
 }
@@ -363,11 +435,18 @@ pub fn scan_folder(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<()
     if !folder.enabled {
         return Ok(());
     }
-    if !fs::metadata(&folder.path).map(|m| m.is_dir()).unwrap_or(false) {
-        return Err(crate::error::Error::msg(format!("Folder unavailable: {}", folder.path)));
+    if !fs::metadata(&folder.path)
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
+    {
+        return Err(crate::error::Error::msg(format!(
+            "Folder unavailable: {}",
+            folder.path
+        )));
     }
     state.scanning.fetch_add(1, Ordering::SeqCst);
     let _ = app.emit("scan-state", true);
+    let _ = app.emit("scan-folder", &folder.path);
     let result = scan_tree(state, &cfg, folder, &folder.path, true);
     let remaining = state.scanning.fetch_sub(1, Ordering::SeqCst) - 1;
     let _ = app.emit("scan-state", remaining > 0);
@@ -386,8 +465,10 @@ pub fn scan_all(app: &AppHandle, state: &Shared) -> Result<()> {
         .filter(|w| w.folder.enabled)
         .map(|w| w.folder.id)
         .collect();
+    let generation = state.cancel.load(Ordering::Relaxed);
     let errors: Vec<String> = ids
         .into_iter()
+        .take_while(|_| state.cancel.load(Ordering::Relaxed) == generation)
         .filter_map(|id| scan_folder(app, state, id).err().map(|err| err.to_string()))
         .collect();
     if errors.is_empty() {
@@ -400,6 +481,7 @@ pub fn scan_all(app: &AppHandle, state: &Shared) -> Result<()> {
 pub fn scan_in_background(app: AppHandle, state: Shared) {
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(err) = scan_all(&app, &state) {
+            let _ = app.emit("scan-error", err.to_string());
             eprintln!("{err}");
         }
     });
@@ -439,13 +521,7 @@ pub fn announce(app: &AppHandle, state: &AppState, delta: &Delta, scanned: Optio
             format!("{} files broke a folder rule", ids.len()),
         ),
     };
-    let _ = app.emit(
-        "violation-alert",
-        Alert {
-            title,
-            body,
-        },
-    );
+    let _ = app.emit("violation-alert", Alert { title, body });
 }
 
 /// Payload for the in-app alert the window shows when a rule is broken.
@@ -484,8 +560,11 @@ mod tests {
             },
         )
         .unwrap();
-        let indexed: String = state.db()
-            .query_row("SELECT path FROM file_index", [], |row| row.get(0))
+        let indexed: String = state
+            .db()
+            .query_row("SELECT path FROM files WHERE is_dir=0", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(indexed, util::norm(&arrived.join("bad name.txt")));
         assert_eq!(open_paths(&state.db()), [indexed]);
@@ -500,7 +579,11 @@ mod tests {
         for (i, spec) in specs.iter().enumerate() {
             conn.execute(
                 "INSERT INTO rules(id, name, spec, created_at) VALUES (?1, ?2, ?3, 0)",
-                params![i as i64 + 1, format!("rule {i}"), serde_json::to_string(spec).unwrap()],
+                params![
+                    i as i64 + 1,
+                    format!("rule {i}"),
+                    serde_json::to_string(spec).unwrap()
+                ],
             )
             .unwrap();
         }
@@ -538,15 +621,22 @@ mod tests {
         let cfg = Config::load(&conn).unwrap();
         let folder = cfg.folder_by_id(1).unwrap();
 
-        let first = check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 0, 1, None)).unwrap();
+        let first =
+            check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 0, 1, None)).unwrap();
         assert_eq!(first.new_ids.len(), 2);
-        let again = check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 0, 1, None)).unwrap();
+        let again =
+            check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 0, 1, None)).unwrap();
         assert!(again.new_ids.is_empty() && !again.changed);
 
-        let fixed = check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 5, 1, None)).unwrap();
+        let fixed =
+            check_file(&conn, &cfg, folder, &entry(r"D:\w\my file.txt", 5, 1, None)).unwrap();
         assert!(fixed.changed && fixed.new_ids.is_empty());
         let open: i64 = conn
-            .query_row("SELECT COUNT(*) FROM violations WHERE resolved_at IS NULL", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM violations WHERE resolved_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(open, 1);
     }
@@ -559,8 +649,20 @@ mod tests {
         let folder = cfg.folder_by_id(1).unwrap();
 
         // The copy is indexed first to prove the outcome does not depend on arrival order.
-        check_file(&conn, &cfg, folder, &entry(r"D:\w\copy.bin", 9, 200, Some("h"))).unwrap();
-        check_file(&conn, &cfg, folder, &entry(r"D:\w\original.bin", 9, 100, Some("h"))).unwrap();
+        check_file(
+            &conn,
+            &cfg,
+            folder,
+            &entry(r"D:\w\copy.bin", 9, 200, Some("h")),
+        )
+        .unwrap();
+        check_file(
+            &conn,
+            &cfg,
+            folder,
+            &entry(r"D:\w\original.bin", 9, 100, Some("h")),
+        )
+        .unwrap();
         assert_eq!(open_paths(&conn), [r"D:\w\copy.bin"]);
 
         let delta = remove_path(&conn, &cfg, r"D:\w\original.bin").unwrap();
@@ -585,7 +687,12 @@ mod tests {
         setup(&conn, r"D:\w", &[no_spaces()]);
         let cfg = Config::load(&conn).unwrap();
         let folder = cfg.folder_by_id(1).unwrap();
-        for path in [r"D:\w\sub\a b.txt", r"D:\w\sub\deep\c d.txt", r"D:\w\sub2\e f.txt", r"D:\w\sub x.txt"] {
+        for path in [
+            r"D:\w\sub\a b.txt",
+            r"D:\w\sub\deep\c d.txt",
+            r"D:\w\sub2\e f.txt",
+            r"D:\w\sub x.txt",
+        ] {
             check_file(&conn, &cfg, folder, &entry(path, 1, 1, None)).unwrap();
         }
         remove_path(&conn, &cfg, r"D:\w\SUB").unwrap();
@@ -614,7 +721,9 @@ mod tests {
         let open = open_paths(&state.db());
         assert_eq!(open.len(), 2);
         assert!(open.iter().any(|p| p.ends_with("bad name.txt")));
-        assert!(open.iter().any(|p| p.ends_with("dupe.txt") || p.ends_with("good.txt")));
+        assert!(open
+            .iter()
+            .any(|p| p.ends_with("dupe.txt") || p.ends_with("good.txt")));
 
         fs::remove_file(dir.path().join("bad name.txt")).unwrap();
         fs::remove_file(dir.path().join("sub").join("dupe.txt")).unwrap();

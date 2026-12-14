@@ -1,0 +1,26 @@
+ALTER TABLE file_index RENAME TO files;
+ALTER TABLE files ADD parent_path TEXT COLLATE NOCASE;
+ALTER TABLE files ADD name TEXT COLLATE NOCASE;
+ALTER TABLE files ADD extension TEXT COLLATE NOCASE;
+ALTER TABLE files ADD is_dir INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD attributes INTEGER DEFAULT 0;
+ALTER TABLE files ADD indexed_at INTEGER DEFAULT 0;
+ALTER TABLE rules ADD target TEXT NOT NULL DEFAULT 'file';
+CREATE INDEX files_parent ON files(parent_path);
+CREATE INDEX files_size ON files(folder_id,size);
+CREATE TABLE dir_totals(path TEXT PRIMARY KEY COLLATE NOCASE, bytes INTEGER, count INTEGER);
+CREATE TABLE dirty(path TEXT PRIMARY KEY COLLATE NOCASE);
+CREATE TRIGGER added AFTER INSERT ON files BEGIN
+ INSERT INTO dirty VALUES(new.parent_path) ON CONFLICT DO NOTHING;
+ INSERT INTO dirty SELECT new.path WHERE new.is_dir ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER changed AFTER UPDATE OF size,parent_path,is_dir ON files BEGIN
+ INSERT INTO dirty VALUES(old.parent_path) ON CONFLICT DO NOTHING;
+ INSERT INTO dirty VALUES(new.parent_path) ON CONFLICT DO NOTHING;
+ INSERT INTO dirty SELECT new.path WHERE new.is_dir ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER removed AFTER DELETE ON files BEGIN
+ INSERT INTO dirty VALUES(old.parent_path) ON CONFLICT DO NOTHING;
+ DELETE FROM dir_totals WHERE path=old.path AND old.is_dir;
+END;
+CREATE TRIGGER removed_folder AFTER DELETE ON folders BEGIN DELETE FROM dir_totals WHERE path=old.path; END;

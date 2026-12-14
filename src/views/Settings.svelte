@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  let menu = $state(false);
+  async function explorer(enabled: boolean | null) {
+    const value = await attempt(() => invoke<boolean>("explorer_menu", { enabled }));
+    if (value !== undefined) menu = value;
+  }
+  void explorer(null);
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, type Settings } from "../lib/api";
   import { app, attempt, refreshStatus, toast } from "../lib/store.svelte";
@@ -55,7 +62,10 @@
     await attempt(async () => {
       const pdf = await open({ title: "Select the delivery PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
       if (typeof pdf !== "string") return;
-      const signed = await open({ title: "Select the signed manifest", filters: [{ name: "Manifest", extensions: ["json"] }] });
+      const signed = await open({
+        title: "Select the signed manifest",
+        filters: [{ name: "Manifest", extensions: ["json"] }],
+      });
       if (typeof signed !== "string") return;
       fingerprint = await api.verifyDeliveryReport(signed, pdf);
       toast("Signature and PDF hash verified");
@@ -63,6 +73,16 @@
     verifying = false;
   }
 </script>
+
+<section class="card m-5 p-4">
+  <label class="flex items-center gap-2">
+    <input type="checkbox" checked={menu} onchange={(e) => void explorer(e.currentTarget.checked)} />Show FolderPal in
+    File Explorer
+  </label>
+  <p class="helper-text mt-2">
+    Adds Search, Rules, Duplicates and Backup for this Windows account. On Windows 11 choose Show more options.
+  </p>
+</section>
 
 <div class="h-full overflow-y-auto p-6">
   <h2 class="mb-4 text-base font-semibold text-white">Settings</h2>
@@ -105,9 +125,7 @@
         <span class="field-title">Ignored names</span>
         <span class="helper-text mb-2">Enter one name or pattern per line. Use * and ? as wildcards.</span>
         <textarea class="input h-48 font-mono" bind:value={ignoreText} spellcheck="false"></textarea>
-        <span class="helper-text">
-          Matching files and folders are excluded from tracking and rule checks.
-        </span>
+        <span class="helper-text"> Matching files and folders are excluded from tracking and rule checks. </span>
       </label>
 
       <button class="btn btn-primary" disabled={saving}>Save settings</button>
@@ -115,19 +133,27 @@
   {/if}
   <section class="card mt-5 max-w-2xl space-y-2 p-4">
     <h2 class="font-medium">Delivery report verification</h2>
-    <button class="btn" disabled={verifying} onclick={verifyReport}>{verifying ? "Verifying…" : "Verify signed PDF"}</button>
+    <button class="btn" disabled={verifying} onclick={verifyReport}>
+      {verifying ? "Verifying…" : "Verify signed PDF"}
+    </button>
     {#if fingerprint}
-      <p class="selectable break-all text-xs">Signer fingerprint {fingerprint}. Compare it with the signer’s trusted fingerprint.</p>
+      <p class="selectable break-all text-xs">
+        Signer fingerprint {fingerprint}. Compare it with the signer’s trusted fingerprint.
+      </p>
     {/if}
   </section>
   <section class="card mt-5 max-w-2xl space-y-2 p-4">
     <h2 class="font-medium">FolderPal Pro</h2>
     {#if app.pro?.active}
-      <p class="helper-text">{app.pro.configured ? "Your license is active." : "Pro features are enabled in this development build."}</p>
+      <p class="helper-text">
+        {app.pro.configured ? "Your license is active." : "Pro features are enabled in this development build."}
+      </p>
     {:else if app.pro?.configured}
       <form class="space-y-2" onsubmit={activate}>
-        <label class="block"><span class="helper-text">Paste your signed Pro license</span>
-          <textarea class="input h-24 font-mono" bind:value={license} maxlength="4096" required spellcheck="false"></textarea>
+        <label class="block">
+          <span class="helper-text">Paste your signed Pro license</span>
+          <textarea class="input h-24 font-mono" bind:value={license} maxlength="4096" required spellcheck="false"
+          ></textarea>
         </label>
         <button class="btn btn-primary" disabled={activating}>Activate Pro</button>
       </form>

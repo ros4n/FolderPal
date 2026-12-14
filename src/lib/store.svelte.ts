@@ -1,7 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { api, type FileEvent, type Status } from "./api";
 
-export type View = "dashboard" | "sessions" | "contracts" | "violations" | "search" | "settings";
+export type View =
+  "dashboard" | "sessions" | "contracts" | "violations" | "search" | "settings" | "disk" | "duplicates" | "backup";
 
 interface Toast {
   id: number;
@@ -10,6 +11,12 @@ interface Toast {
 }
 
 export const app = $state({
+  folder: null as number | null,
+  location: "",
+  createRule: false,
+  revision: 0,
+  task: "",
+  scanFolder: "",
   view: "dashboard" as View,
   status: null as Status | null,
   /** Newest first; events recorded since the window opened. */
@@ -28,9 +35,12 @@ let toastId = 0;
 export function toast(text: string, kind: Toast["kind"] = "ok") {
   const id = ++toastId;
   app.toasts.push({ id, text, kind });
-  setTimeout(() => {
-    app.toasts = app.toasts.filter((t) => t.id !== id);
-  }, kind === "error" ? 6000 : 3000);
+  setTimeout(
+    () => {
+      app.toasts = app.toasts.filter((t) => t.id !== id);
+    },
+    kind === "error" ? 6000 : 3000,
+  );
 }
 
 /** Runs a backend call, surfacing any failure as a toast instead of an unhandled rejection. */
@@ -54,6 +64,10 @@ export function openSession(id: number) {
 }
 
 export async function init() {
+  await listen<string>("scan-folder", ({ payload }) => (app.scanFolder = payload));
+  await listen<string>("scan-error", ({ payload }) => toast(payload, "error"));
+  await listen<string>("task-progress", ({ payload }) => (app.task = payload));
+  await listen("catalog-changed", () => app.revision++);
   await listen<FileEvent>("file-event", ({ payload }) => {
     app.live.unshift(payload);
     if (app.live.length > 300) app.live.length = 300;
@@ -81,6 +95,8 @@ export async function init() {
   });
   await Promise.all([
     refreshStatus(),
-    attempt(api.proStatus).then((status) => { if (status) app.pro = status; }),
+    attempt(api.proStatus).then((status) => {
+      if (status) app.pro = status;
+    }),
   ]);
 }

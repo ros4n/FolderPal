@@ -62,15 +62,19 @@ impl Config {
     }
 
     fn watched_for(&self, path_lower: &str) -> Option<(&WatchedFolder, usize)> {
-        self.folders.iter().filter(|w| w.folder.enabled).find_map(|w| {
-            let rel = util::relative(path_lower, &w.lower)?;
-            (w.folder.recursive || !rel.contains('\\')).then_some((w, rel.len()))
-        })
+        self.folders
+            .iter()
+            .filter(|w| w.folder.enabled)
+            .find_map(|w| {
+                let rel = util::relative(path_lower, &w.lower)?;
+                (w.folder.recursive || !rel.contains('\\')).then_some((w, rel.len()))
+            })
     }
 
     /// The enabled watched folder that contains `path`, honouring its recursive flag.
     pub fn folder_for(&self, path: &str) -> Option<&Folder> {
-        self.watched_for(&path.to_lowercase()).map(|(w, _)| &w.folder)
+        self.watched_for(&path.to_lowercase())
+            .map(|(w, _)| &w.folder)
     }
 
     pub fn folder_by_id(&self, id: i64) -> Option<&Folder> {
@@ -89,13 +93,12 @@ impl Config {
     }
 
     fn ignored_rel(&self, rel_lower: &str) -> bool {
-        rel_lower
-            .split('\\')
-            .any(|part| self.is_ignored_name(part))
+        rel_lower.split('\\').any(|part| self.is_ignored_name(part))
     }
 
     pub fn is_ignored_name(&self, name: &str) -> bool {
-        name.eq_ignore_ascii_case(crate::safety::CANARY_NAME) || self.ignore.iter().any(|re| re.is_match(name))
+        name.eq_ignore_ascii_case(crate::safety::CANARY_NAME)
+            || self.ignore.iter().any(|re| re.is_match(name))
     }
 
     /// Number of sub-folders between the watched root and the file.
@@ -126,6 +129,11 @@ pub struct ActiveSession {
 pub struct AppState {
     pub data_dir: std::path::PathBuf,
     pub safety_work: Mutex<()>,
+    pub db_path: Option<String>,
+    readers: Vec<Mutex<Connection>>,
+    next: AtomicUsize,
+    pub cancel: AtomicUsize,
+    pub task: Mutex<()>,
     db: Mutex<Connection>,
     config: RwLock<Arc<Config>>,
     session: RwLock<Option<ActiveSession>>,
@@ -140,10 +148,31 @@ pub struct AppState {
 pub type Shared = Arc<AppState>;
 
 impl AppState {
-    pub fn new(conn: Connection, tx: UnboundedSender<FsChange>, data_dir: std::path::PathBuf) -> Result<Shared> {
+    pub fn new(
+        conn: Connection,
+        tx: UnboundedSender<FsChange>,
+        data_dir: std::path::PathBuf,
+    ) -> Result<Shared> {
         let config = Config::load(&conn)?;
         let session = db::active_session(&conn)?.map(|s| ActiveSession { id: s.id });
         Ok(Arc::new(AppState {
+            db_path: conn.path().filter(|p| !p.is_empty()).map(String::from),
+            readers: if let Some(path) = conn.path().filter(|p| !p.is_empty()) {
+                (0..3)
+                    .map(|_| {
+                        Connection::open_with_flags(
+                            path,
+                            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                        )
+                        .map(Mutex::new)
+                    })
+                    .collect::<rusqlite::Result<_>>()?
+            } else {
+                vec![]
+            },
+            next: AtomicUsize::new(0),
+            cancel: AtomicUsize::new(0),
+            task: Mutex::new(()),
             db: Mutex::new(conn),
             data_dir,
             safety_work: Mutex::new(()),
@@ -156,6 +185,16 @@ impl AppState {
             last_toast: Mutex::new(None),
             tray_session_item: Mutex::new(None),
         }))
+    }
+
+    pub fn reader(&self) -> MutexGuard<'_, Connection> {
+        if self.db_path.is_none() {
+            return self.db();
+        }
+        self.readers
+            [self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % self.readers.len()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
@@ -171,7 +210,10 @@ impl AppState {
     }
 
     pub fn config(&self) -> Arc<Config> {
-        self.config.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn reload_config(&self) -> Result<()> {
@@ -238,7 +280,9 @@ mod tests {
         let cfg = config();
         assert!(cfg.tracked_folder(r"D:\Work\notes.txt").is_some());
         assert!(cfg.tracked_folder(r"D:\Work\~$notes.docx").is_none());
-        assert!(cfg.tracked_folder(r"D:\Work\node_modules\pkg\index.js").is_none());
+        assert!(cfg
+            .tracked_folder(r"D:\Work\node_modules\pkg\index.js")
+            .is_none());
         assert!(cfg.tracked_folder(r"D:\Work\file.CRDOWNLOAD").is_none());
     }
 

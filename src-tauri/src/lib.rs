@@ -1,21 +1,28 @@
+mod backup;
+mod catalog;
 mod commands;
 mod contract;
 mod db;
+mod delivery;
 mod engine;
 mod error;
+mod explorer;
+#[cfg(test)]
+mod integration;
 mod models;
 mod monitor;
+mod pro;
+mod quarantine;
+mod report;
 mod rules;
+mod safety;
 mod sessions;
 mod state;
+mod task;
 mod tray;
 #[cfg(windows)]
 mod usn;
 mod util;
-mod safety;
-mod delivery;
-mod report;
-mod pro;
 
 use std::path::PathBuf;
 
@@ -27,7 +34,14 @@ use state::{AppState, Shared};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .manage(explorer::Pending(std::sync::Mutex::new(explorer::parse(
+            std::env::args().collect(),
+        ))))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(action) = explorer::parse(args) {
+                *app.state::<explorer::Pending>().0.lock().unwrap() = Some(action);
+                let _ = app.emit_to("main", "launch-action", ());
+            }
             tray::show_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -35,12 +49,15 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
-            if let Err(error) = app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
-                if event.state() == ShortcutState::Released {
-                    tray::show_main(app);
-                    let _ = app.emit_to("main", "toggle-workspace", ());
-                }
-            }) {
+            if let Err(error) = app
+                .global_shortcut()
+                .on_shortcut(shortcut, |app, _, event| {
+                    if event.state() == ShortcutState::Released {
+                        tray::show_main(app);
+                        let _ = app.emit_to("main", "toggle-workspace", ());
+                    }
+                })
+            {
                 eprintln!("Could not register the workspace shortcut: {error}");
             }
             // FOLDERPAL_DATA_DIR relocates the database, e.g. for a portable install.
@@ -68,11 +85,25 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
-                    state.monitor.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+                    state
+                        .monitor
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .shutdown();
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            catalog::search_files,
+            catalog::cancel_task,
+            quarantine::duplicates,
+            quarantine::duplicate_batch,
+            backup::backup,
+            explorer::explorer_menu,
+            explorer::open_file,
+            explorer::take_launch_action,
+            commands::rule_pack,
+            commands::import_rules,
             commands::get_status,
             commands::add_folder,
             commands::update_folder,

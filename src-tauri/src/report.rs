@@ -85,7 +85,7 @@ pub(crate) fn decode<const N: usize>(text: &str) -> Result<[u8; N]> {
     Ok(result)
 }
 
-fn signing_key(directory: &Path) -> Result<SigningKey> {
+pub(crate) fn signing_key(directory: &Path) -> Result<SigningKey> {
     let path = directory.join("report-ed25519.key");
     if !path.exists() {
         let mut key = [0; 32];
