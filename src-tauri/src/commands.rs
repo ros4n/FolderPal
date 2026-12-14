@@ -267,8 +267,8 @@ pub fn list_sessions(state: State<'_, Shared>) -> Result<Vec<Session>> {
 }
 
 #[tauri::command(async)]
-pub fn start_session(app: AppHandle, state: State<'_, Shared>, name: String, note: String) -> Result<Session> {
-    sessions::start(&app, &state, &name, &note)
+pub fn start_session(app: AppHandle, state: State<'_, Shared>, name: String, note: String, protect: Option<bool>) -> Result<Session> {
+    sessions::start_with_snapshot(&app, &state, &name, &note, protect.unwrap_or(false))
 }
 
 #[tauri::command(async)]
@@ -278,14 +278,18 @@ pub fn stop_session(app: AppHandle, state: State<'_, Shared>) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn delete_session(app: AppHandle, state: State<'_, Shared>, id: i64) -> Result<()> {
+    let _safety = state.lock_safety();
     if state.session().is_some_and(|s| s.id == id) {
         return Err(Error::msg("Stop the session before deleting it"));
     }
+    crate::safety::remove_baseline(&state, id)?;
     {
-        let conn = state.db();
+        let mut conn = state.db();
+        let tx = conn.transaction()?;
         // Deleted explicitly so the FTS triggers run for every event row.
-        conn.execute("DELETE FROM file_events WHERE session_id = ?1", [id])?;
-        conn.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM file_events WHERE session_id = ?1", [id])?;
+        tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        tx.commit()?;
     }
     let _ = app.emit("session-changed", ());
     Ok(())
@@ -372,6 +376,12 @@ pub fn session_events(
     offset: i64,
 ) -> Result<Vec<FileEvent>> {
     query_events(&state.db(), session_id, &kinds, query.as_deref(), limit, offset)
+}
+
+#[tauri::command(async)]
+pub fn replay_events(state: State<'_, Shared>, session_id: i64, offset: i64) -> Result<Vec<FileEvent>> {
+    crate::pro::require(&state)?;
+    query_events(&state.db(), session_id, &[], None, 1_000, offset.clamp(0, 9_000))
 }
 
 #[tauri::command(async)]

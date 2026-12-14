@@ -470,7 +470,7 @@ mod tests {
         let conn = db::memory();
         setup(&conn, &util::norm(dir.path()), &[no_spaces()]);
         let (tx, _) = tokio::sync::mpsc::unbounded_channel();
-        let state = AppState::new(conn, tx).unwrap();
+        let state = AppState::new(conn, tx, dir.path().to_path_buf()).unwrap();
         let cfg = state.config();
         apply_change(
             &state,
@@ -605,7 +605,7 @@ mod tests {
         let conn = db::memory();
         setup(&conn, &root, &[no_spaces(), RuleSpec::NoDuplicates]);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel::<FsChange>();
-        let state = AppState::new(conn, tx).unwrap();
+        let state = AppState::new(conn, tx, dir.path().to_path_buf()).unwrap();
         let cfg = state.config();
         let folder = cfg.folder_by_id(1).unwrap();
 

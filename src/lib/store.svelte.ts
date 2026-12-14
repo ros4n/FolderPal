@@ -18,6 +18,8 @@ export const app = $state({
   violationsVersion: 0,
   sessionsVersion: 0,
   selectedSessionId: null as number | null,
+  safetyAlert: null as { title: string; body: string } | null,
+  pro: null as Awaited<ReturnType<typeof api.proStatus>> | null,
   toasts: [] as Toast[],
 });
 
@@ -65,6 +67,10 @@ export async function init() {
   await listen<{ title: string; body: string }>("violation-alert", ({ payload }) => {
     toast(`${payload.title} — ${payload.body.replace(/\n/g, " · ")}`);
   });
+  await listen<[string, string]>("safety-alert", ({ payload: [title, body] }) => {
+    app.safetyAlert = { title, body };
+    toast(title, "error");
+  });
   await listen("session-changed", () => {
     app.sessionsVersion++;
     void refreshStatus();
@@ -73,5 +79,8 @@ export async function init() {
     if (app.status) app.status.scanning = payload;
     if (!payload) void refreshStatus();
   });
-  await refreshStatus();
+  await Promise.all([
+    refreshStatus(),
+    attempt(api.proStatus).then((status) => { if (status) app.pro = status; }),
+  ]);
 }

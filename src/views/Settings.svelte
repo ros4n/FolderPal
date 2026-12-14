@@ -1,10 +1,15 @@
 <script lang="ts">
+  import { open } from "@tauri-apps/plugin-dialog";
   import { api, type Settings } from "../lib/api";
-  import { attempt, refreshStatus, toast } from "../lib/store.svelte";
+  import { app, attempt, refreshStatus, toast } from "../lib/store.svelte";
 
   let settings = $state<Settings | null>(null);
   let ignoreText = $state("");
   let saving = $state(false);
+  let license = $state("");
+  let verifying = $state(false);
+  let activating = $state(false);
+  let fingerprint = $state("");
 
   void attempt(api.getSettings).then((loaded) => {
     if (!loaded) return;
@@ -31,6 +36,31 @@
       toast(String(error), "error");
     }
     saving = false;
+  }
+
+  async function activate(event: SubmitEvent) {
+    event.preventDefault();
+    activating = true;
+    await attempt(async () => {
+      app.pro = await api.activatePro(license.trim());
+      license = "";
+      toast("FolderPal Pro activated");
+    });
+    activating = false;
+  }
+
+  async function verifyReport() {
+    verifying = true;
+    fingerprint = "";
+    await attempt(async () => {
+      const pdf = await open({ title: "Select the delivery PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      if (typeof pdf !== "string") return;
+      const signed = await open({ title: "Select the signed manifest", filters: [{ name: "Manifest", extensions: ["json"] }] });
+      if (typeof signed !== "string") return;
+      fingerprint = await api.verifyDeliveryReport(signed, pdf);
+      toast("Signature and PDF hash verified");
+    });
+    verifying = false;
   }
 </script>
 
@@ -83,4 +113,26 @@
       <button class="btn btn-primary" disabled={saving}>Save settings</button>
     </form>
   {/if}
+  <section class="card mt-5 max-w-2xl space-y-2 p-4">
+    <h2 class="font-medium">Delivery report verification</h2>
+    <button class="btn" disabled={verifying} onclick={verifyReport}>{verifying ? "Verifying…" : "Verify signed PDF"}</button>
+    {#if fingerprint}
+      <p class="selectable break-all text-xs">Signer fingerprint {fingerprint}. Compare it with the signer’s trusted fingerprint.</p>
+    {/if}
+  </section>
+  <section class="card mt-5 max-w-2xl space-y-2 p-4">
+    <h2 class="font-medium">FolderPal Pro</h2>
+    {#if app.pro?.active}
+      <p class="helper-text">{app.pro.configured ? "Your license is active." : "Pro features are enabled in this development build."}</p>
+    {:else if app.pro?.configured}
+      <form class="space-y-2" onsubmit={activate}>
+        <label class="block"><span class="helper-text">Paste your signed Pro license</span>
+          <textarea class="input h-24 font-mono" bind:value={license} maxlength="4096" required spellcheck="false"></textarea>
+        </label>
+        <button class="btn btn-primary" disabled={activating}>Activate Pro</button>
+      </form>
+    {:else if app.pro}
+      <p class="helper-text">Pro activation is unavailable in this build.</p>
+    {/if}
+  </section>
 </div>

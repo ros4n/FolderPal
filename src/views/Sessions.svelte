@@ -2,6 +2,8 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import { api, EVENT_KINDS, type EventKind, type FileEvent, type Session, type SessionStats } from "../lib/api";
   import EventList from "../components/EventList.svelte";
+  import SessionTools from "../components/SessionTools.svelte";
+  import SessionReplay from "../components/SessionReplay.svelte";
   import { askConfirm } from "../lib/confirm.svelte";
   import { formatDateTime, formatDuration, formatSize } from "../lib/format";
   import { app, attempt, toast } from "../lib/store.svelte";
@@ -79,7 +81,7 @@
     if (!selected) return;
     const ok = await askConfirm({
       title: "Delete session",
-      message: `Delete "${selected.name}" and its ${selected.eventCount} recorded events?`,
+      message: `Delete "${selected.name}", its ${selected.eventCount} recorded events, and any saved rollback snapshots?`,
       confirmLabel: "Delete",
       tone: "danger",
     });
@@ -151,6 +153,12 @@
         {/if}
       </header>
       <div class="min-h-0 flex-1 overflow-y-auto">
+        {#if selected.endedAt !== null}
+          {#key selected.id}
+            <SessionTools session={selected} />
+            <SessionReplay session={selected} />
+          {/key}
+        {/if}
         <EventList
           {events}
           dated

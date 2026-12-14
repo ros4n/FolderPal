@@ -27,6 +27,7 @@
   let now = $state(Date.now());
   let resizing = false;
   let name = $state("");
+  let protect = $state(false);
   const folders = $derived(app.status?.folders.filter(folder => folder.enabled) ?? []);
   const session = $derived(app.status?.activeSession);
   const nav: { id: View; label: string }[] = [
@@ -135,7 +136,7 @@
     busy = true;
     await attempt(async () => {
       if (session) await api.stopSession();
-      else await api.startSession(name.trim(), "");
+      else await api.startSession(name.trim(), "", protect);
       app.status = await api.getStatus();
       name = "";
     });
@@ -177,13 +178,19 @@
           <div class="eyebrow">{session ? session.name : "Focus"}</div>
           <div class="clock">{session ? formatDuration(Math.max(0, now - session.startedAt)) : "00:00"}</div>
         </div>
-        <button class="focus-button" disabled={busy} onclick={toggle}>{session ? "Finish" : "Begin"}</button>
+        <button class="focus-button" disabled={busy} onclick={toggle}>{busy ? (session ? "Finishing…" : protect ? "Snapshotting…" : "Starting…") : session ? "Finish" : "Begin"}</button>
       </div>
       {#if !session}
         <label class="work-prompt">
           <span>What are you working on?</span>
           <input class="focus-input" bind:value={name} placeholder="Session name (optional)" onkeydown={(event) => { if (event.key === "Enter" && !busy) void toggle(); }} />
         </label>
+        {#if !compact}
+          <label class="work-prompt">
+            <span><input type="checkbox" bind:checked={protect} disabled={busy} /> Enable session rollback</span>
+            <span class="muted">Snapshot enabled folders, up to 512 MiB and 25,000 entries.</span>
+          </label>
+        {/if}
       {/if}
       </section>
       {#if !compact}
@@ -216,6 +223,12 @@
     {/key}
   {:else}
     <nav class="workspace-nav"><button onclick={() => void resize("dashboard", true)}>← Timer</button>{#each nav as item}<button aria-current={app.view === item.id ? "page" : undefined} class:chosen={app.view === item.id} onclick={() => app.view = item.id}>{item.label}</button>{/each}</nav>
+    {#if app.safetyAlert}
+      <div class="flex items-center justify-between gap-3 bg-rose-950 px-4 py-2 text-sm text-rose-100" role="alert">
+        <span><strong>{app.safetyAlert.title}</strong> · {app.safetyAlert.body}</span>
+        <button class="btn btn-sm" onclick={() => app.safetyAlert = null}>Dismiss</button>
+      </div>
+    {/if}
     {#key app.view}
     <main class="workspace">
       {#if app.view === "sessions"}<Sessions />{:else if app.view === "contracts"}<Contracts />{:else if app.view === "violations"}<Violations />{:else if app.view === "search"}<Search />{:else}<Settings />{/if}

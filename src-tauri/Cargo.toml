@@ -26,6 +26,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 walkdir = "2"
+tempfile = "3"
+ed25519-dalek = "2"
+getrandom = "0.3"
+lopdf = { version = "0.38", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -34,9 +39,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
 ] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.release]
 opt-level = "s"

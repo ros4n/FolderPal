@@ -12,6 +12,10 @@ mod tray;
 #[cfg(windows)]
 mod usn;
 mod util;
+mod safety;
+mod delivery;
+mod report;
+mod pro;
 
 use std::path::PathBuf;
 
@@ -47,7 +51,7 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let conn = db::open(&data_dir.join("folderpal.db"))?;
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-            let state = AppState::new(conn, tx)?;
+            let state = AppState::new(conn, tx, data_dir.canonicalize()?)?;
             app.manage(state.clone());
 
             let handle = app.handle().clone();
@@ -87,11 +91,22 @@ pub fn run() {
             commands::delete_session,
             commands::session_stats,
             commands::session_events,
+            commands::replay_events,
             commands::search_events,
             commands::export_session,
             commands::get_settings,
             commands::save_settings,
             commands::reveal_path,
+            safety::rollback_preview,
+            safety::rollback_apply,
+            safety::plant_canary,
+            delivery::delivery_plan,
+            delivery::delivery_apply,
+            delivery::delivery_undo,
+            report::export_delivery_report,
+            report::verify_delivery_report,
+            pro::pro_status,
+            pro::activate_pro,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FolderPal");

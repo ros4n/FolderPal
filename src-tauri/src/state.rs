@@ -91,11 +91,11 @@ impl Config {
     fn ignored_rel(&self, rel_lower: &str) -> bool {
         rel_lower
             .split('\\')
-            .any(|part| self.ignore.iter().any(|re| re.is_match(part)))
+            .any(|part| self.is_ignored_name(part))
     }
 
     pub fn is_ignored_name(&self, name: &str) -> bool {
-        self.ignore.iter().any(|re| re.is_match(name))
+        name.eq_ignore_ascii_case(crate::safety::CANARY_NAME) || self.ignore.iter().any(|re| re.is_match(name))
     }
 
     /// Number of sub-folders between the watched root and the file.
@@ -124,6 +124,8 @@ pub struct ActiveSession {
 }
 
 pub struct AppState {
+    pub data_dir: std::path::PathBuf,
+    pub safety_work: Mutex<()>,
     db: Mutex<Connection>,
     config: RwLock<Arc<Config>>,
     session: RwLock<Option<ActiveSession>>,
@@ -138,11 +140,13 @@ pub struct AppState {
 pub type Shared = Arc<AppState>;
 
 impl AppState {
-    pub fn new(conn: Connection, tx: UnboundedSender<FsChange>) -> Result<Shared> {
+    pub fn new(conn: Connection, tx: UnboundedSender<FsChange>, data_dir: std::path::PathBuf) -> Result<Shared> {
         let config = Config::load(&conn)?;
         let session = db::active_session(&conn)?.map(|s| ActiveSession { id: s.id });
         Ok(Arc::new(AppState {
             db: Mutex::new(conn),
+            data_dir,
+            safety_work: Mutex::new(()),
             config: RwLock::new(Arc::new(config)),
             session: RwLock::new(session),
             tx,
@@ -156,6 +160,10 @@ impl AppState {
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn lock_safety(&self) -> MutexGuard<'_, ()> {
+        self.safety_work.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn lock_contract(&self) -> MutexGuard<'_, ()> {

@@ -175,6 +175,7 @@ pub fn take_due(pending: &mut Vec<Pending>, now: Instant) -> Vec<FsChange> {
 /// session events and enforces folder contracts.
 pub async fn run(app: AppHandle, state: Shared, mut rx: UnboundedReceiver<FsChange>) {
     let mut pending: Vec<Pending> = Vec::new();
+    let mut tripwire = crate::safety::Tripwire::default();
     loop {
         let deadline = pending.iter().map(|entry| entry.due).min();
         let ready = tokio::select! {
@@ -182,6 +183,7 @@ pub async fn run(app: AppHandle, state: Shared, mut rx: UnboundedReceiver<FsChan
                 Some(change) => {
                     let now = Instant::now();
                     let mut ready = take_due(&mut pending, now);
+                    tripwire.observe(&app, &state, &change);
                     if let Some(change) = normalize(&state.config(), change) {
                         ready.extend(coalesce(&mut pending, change, now));
                     }

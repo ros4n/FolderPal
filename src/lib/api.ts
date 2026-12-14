@@ -118,7 +118,34 @@ export interface PatternCheck {
   matches: boolean;
 }
 
+export interface RollbackPreview {
+  token: string;
+  restore: string[];
+  remove: string[];
+}
+
+export interface DeliveryPlan {
+  violations: Violation[];
+  fixes: { source: string; destination: string | null; hash: string }[];
+  token: string;
+  undoAvailable: boolean;
+  unverifiedDuplicates: number;
+}
+
 export const api = {
+  proStatus: () => invoke<{ active: boolean; configured: boolean }>("pro_status"),
+  activatePro: (license: string) => invoke<{ active: boolean; configured: boolean }>("activate_pro", { license }),
+  replayEvents: (sessionId: number, offset: number) => invoke<FileEvent[]>("replay_events", { sessionId, offset }),
+  rollbackPreview: (id: number, undo: boolean) => invoke<RollbackPreview | null>("rollback_preview", { id, undo }),
+  rollbackApply: (id: number, undo: boolean, token: string) => invoke<void>("rollback_apply", { id, undo, token }),
+  plantCanary: (folderId: number) => invoke<string>("plant_canary", { folderId }),
+  deliveryPlan: (folderId: number) => invoke<DeliveryPlan>("delivery_plan", { folderId }),
+  deliveryApply: (folderId: number, token: string) => invoke<void>("delivery_apply", { folderId, token }),
+  deliveryUndo: (folderId: number) => invoke<void>("delivery_undo", { folderId }),
+  exportDeliveryReport: (id: number, path: string, files: string[], brand: string, template: "midnight" | "forest" | "graphite") =>
+    invoke<string>("export_delivery_report", { id, path, files, brand, template }),
+  verifyDeliveryReport: (manifestPath: string, pdfPath: string) =>
+    invoke<string>("verify_delivery_report", { manifestPath, pdfPath }),
   getStatus: () => invoke<Status>("get_status"),
 
   addFolder: (path: string, recursive: boolean) => invoke<Folder>("add_folder", { path, recursive }),
@@ -138,7 +165,7 @@ export const api = {
   clearResolvedViolations: () => invoke<void>("clear_resolved_violations"),
 
   listSessions: () => invoke<Session[]>("list_sessions"),
-  startSession: (name: string, note: string) => invoke<Session>("start_session", { name, note }),
+  startSession: (name: string, note: string, protect = false) => invoke<Session>("start_session", { name, note, protect }),
   stopSession: () => invoke<void>("stop_session"),
   deleteSession: (id: number) => invoke<void>("delete_session", { id }),
   sessionStats: (id: number) => invoke<SessionStats>("session_stats", { id }),

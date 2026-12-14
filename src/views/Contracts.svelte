@@ -3,6 +3,7 @@
   import { api, type FolderInfo, type Rule } from "../lib/api";
   import { askConfirm } from "../lib/confirm.svelte";
   import RuleEditor from "../components/RuleEditor.svelte";
+  import DeliveryGate from "../components/DeliveryGate.svelte";
   import { describeSpec, severityStyle } from "../lib/format";
   import { app, attempt, refreshStatus, toast } from "../lib/store.svelte";
 
@@ -136,6 +137,8 @@
       {/each}
     </div>
   </section>
+
+  <DeliveryGate folders={folders.filter((folder) => folder.enabled && folder.exists)} />
 
   <section>
     <div class="mb-3 flex items-center justify-between">
