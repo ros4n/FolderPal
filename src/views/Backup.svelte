@@ -83,11 +83,10 @@
   }
 </script>
 
-<section class="space-y-4 p-5">
-  <h2 class="text-lg">Backup center</h2>
-  <div class="card space-y-4 p-5">
-    <label>
-      <span class="label">Watched source</span>
+<section class="space-y-4">
+  <div class="card space-y-4 p-4">
+    <label class="block">
+      <span class="label">Watched folder</span>
       <select
         class="input"
         value={source?.id}
@@ -118,7 +117,7 @@
       {source?.recursive ? "Includes subfolders." : "Top-level files only."} Snapshots are signed and unencrypted. Close active
       editors when possible. Changed or unreadable files are reported below.
     </p>
-    <div class="flex gap-2">
+    <div class="toolbar">
       <button class="btn btn-primary" disabled={!repo || !source || busy} onclick={() => run("create")}>
         Back up now
       </button>

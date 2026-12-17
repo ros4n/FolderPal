@@ -65,9 +65,9 @@ FolderPal raises a mass-change alert after at least 12 distinct watched paths ar
 
 ## FolderPal Pro
 
-Pro adds playable session timelines and branded report templates. Unconfigured debug builds expose Pro for local development. For a release, set the build-time environment variable `FOLDERPAL_PRO_PUBLIC_KEY` to your issuer’s raw Ed25519 public key as 64 hexadecimal characters. Keep the issuer’s private key outside the repository and installer.
+A one-time US$20 purchase unlocks session replay, signed PDF exports, duplicate quarantine, backups, protected sessions and rollback. Save the activation code from Stripe Checkout’s return page and enter it in **Settings → FolderPal Pro**. Pro needs internet access at startup and for periodic checks.
 
-The license issuer signs the UTF-8 text `folderpal-pro-v1\n<licenseId>` with a single newline and no trailing newline. IDs may contain up to 100 ASCII letters, digits, or hyphens. A user activates Pro in **Settings** by pasting the issuer’s JSON with `licenseId` and `signature` fields. Encode the raw 64-byte signature as 128 hexadecimal characters. The app verifies licenses offline.
+Unconfigured builds keep Pro locked. See the [website and activation setup](website/README.md) before building for distribution.
 
 ## Run from source
 

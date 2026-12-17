@@ -79,7 +79,7 @@ export async function init() {
     void refreshStatus();
   });
   await listen<{ title: string; body: string }>("violation-alert", ({ payload }) => {
-    toast(`${payload.title} — ${payload.body.replace(/\n/g, " · ")}`);
+    toast(`${payload.title}: ${payload.body.replace(/\n/g, " · ")}`);
   });
   await listen<[string, string]>("safety-alert", ({ payload: [title, body] }) => {
     app.safetyAlert = { title, body };
@@ -93,10 +93,11 @@ export async function init() {
     if (app.status) app.status.scanning = payload;
     if (!payload) void refreshStatus();
   });
-  await Promise.all([
-    refreshStatus(),
-    attempt(api.proStatus).then((status) => {
-      if (status) app.pro = status;
-    }),
-  ]);
+  void refreshPro();
+  await refreshStatus();
+}
+
+export async function refreshPro() {
+  const status = await attempt(api.proStatus);
+  app.pro = status ?? { active: false, configured: true };
 }

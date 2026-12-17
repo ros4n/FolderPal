@@ -17,6 +17,7 @@ pub fn start_with_snapshot(app: &AppHandle, state: &AppState, name: &str, note: 
     if state.session().is_some() {
         return Err(Error::msg("A session is already running"));
     }
+    if protect { crate::pro::require(state)?; }
     let staged = if protect { Some(crate::safety::baseline(state)?) } else { None };
     let session = {
         let mut conn = state.db();

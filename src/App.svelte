@@ -1,4 +1,19 @@
 <script lang="ts">
+  import {
+    History,
+    Folders,
+    Bell,
+    Search as SearchIcon,
+    ChartPie,
+    Copy,
+    HardDrive,
+    Settings as SettingsIcon,
+    Timer,
+    Pin,
+    X,
+    Minimize2,
+    Maximize2,
+  } from "@lucide/svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import { currentMonitor, getCurrentWindow, primaryMonitor } from "@tauri-apps/api/window";
@@ -12,7 +27,7 @@
   import Contracts from "./views/Contracts.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { askConfirm } from "./lib/confirm.svelte";
-  import { refreshStatus } from "./lib/store.svelte";
+  import { refreshStatus, refreshPro } from "./lib/store.svelte";
   import Backup from "./views/Backup.svelte";
   import Duplicates from "./views/Duplicates.svelte";
   import Search from "./views/Search.svelte";
@@ -35,18 +50,19 @@
   let protect = $state(false);
   const folders = $derived(app.status?.folders.filter((folder) => folder.enabled) ?? []);
   const session = $derived(app.status?.activeSession);
-  const nav: { id: View; label: string }[] = [
-    { id: "sessions", label: "History" },
-    { id: "contracts", label: "Folders" },
-    { id: "violations", label: "Alerts" },
-    { id: "search", label: "Search" },
-    { id: "disk", label: "Disk" },
-    { id: "duplicates", label: "Duplicates" },
-    { id: "backup", label: "Backup" },
-    { id: "settings", label: "Settings" },
+  const nav: { id: View; label: string; icon: typeof Timer; title: string }[] = [
+    { id: "sessions", label: "History", icon: History, title: "Session history" },
+    { id: "contracts", label: "Folders", icon: Folders, title: "Folders & rules" },
+    { id: "violations", label: "Alerts", icon: Bell, title: "Alerts" },
+    { id: "search", label: "Search", icon: SearchIcon, title: "Search" },
+    { id: "disk", label: "Disk", icon: ChartPie, title: "Disk usage" },
+    { id: "duplicates", label: "Duplicates", icon: Copy, title: "Duplicate files" },
+    { id: "backup", label: "Backup", icon: HardDrive, title: "Backup center" },
+    { id: "settings", label: "Settings", icon: SettingsIcon, title: "Settings" },
   ];
   onMount(() => {
     const ready = init();
+    const refreshTimer = setInterval(refreshPro, 5 * 60 * 1000);
     const actions = listen(
       "launch-action",
       () =>
@@ -67,6 +83,7 @@
     placement = saved ?? "Bottom right";
     void attempt(() => moveTo(placement ?? "Bottom right", false));
     return () => {
+      clearInterval(refreshTimer);
       void actions.then((stop) => stop());
       void stopListening.then((stop) => stop?.());
     };
@@ -82,14 +99,14 @@
     await refreshStatus();
     if (clickThrough) {
       await getCurrentWindow().setIgnoreCursorEvents(false);
-      clickThrough=false;
+      clickThrough = false;
     }
     const dir = link.directory.toLowerCase();
     let folder = app.status?.folders.find(
       (f) => dir === f.path.toLowerCase() || dir.startsWith(f.path.toLowerCase().replace(/\\$/, "") + "\\"),
     );
     if (!folder?.enabled || (!folder.recursive && dir !== folder.path.toLowerCase())) {
-      while (moving || resizing) await new Promise(resolve=>setTimeout(resolve,20));
+      while (moving || resizing) await new Promise((resolve) => setTimeout(resolve, 20));
       await resize("contracts");
       if (
         !(await askConfirm({
@@ -194,7 +211,7 @@
     resizing = true;
     await attempt(async () => {
       await getCurrentWindow().setSize(
-        new LogicalSize(view === "dashboard" ? 390 : 1020, mini ? 190 : view === "dashboard" ? 438 : 700),
+        new LogicalSize(view === "dashboard" ? 390 : 1020, mini ? 190 : view === "dashboard" ? 488 : 700),
       );
       app.view = view;
       compact = mini;
@@ -207,7 +224,7 @@
     busy = true;
     await attempt(async () => {
       if (session) await api.stopSession();
-      else await api.startSession(name.trim(), "", protect);
+      else await api.startSession(name.trim(), "", protect && !!app.pro?.active);
       app.status = await api.getStatus();
       name = "";
     });
@@ -245,12 +262,17 @@
           wheelOpen = true;
         }}
       >
-        Pin
+        <Pin size={14} /> Pin
       </button>
       {#if !compact || app.view !== "dashboard"}<button onclick={() => void resize("dashboard", true)}>
-          Mini
-        </button>{/if}
-      <button aria-label="Hide to system tray" onclick={() => void attempt(() => getCurrentWindow().hide())}>×</button>
+          <Minimize2 size={14} /> Mini
+        </button>
+      {:else}
+        <button onclick={toggleWorkspace} title="Expand timer (Ctrl+Alt+Space)"><Maximize2 size={14} /> Expand</button>
+      {/if}
+      <button aria-label="Hide to system tray" onclick={() => void attempt(() => getCurrentWindow().hide())}>
+        <X size={16} />
+      </button>
     </div>
   </header>
   {#if app.view === "dashboard"}
@@ -278,7 +300,11 @@
                 }}
               />
             </label>
-            {#if !compact}
+            {#if !compact && !app.pro?.active}
+              <button class="btn btn-ghost btn-sm mt-2" onclick={() => resize("settings")}>
+                Session rollback · Pro
+              </button>
+            {:else if !compact}
               <label class="work-prompt">
                 <span><input type="checkbox" bind:checked={protect} disabled={busy} /> Enable session rollback</span>
                 <span class="muted">Snapshot enabled folders, up to 512 MiB and 25,000 entries.</span>
@@ -307,7 +333,14 @@
           </section>
           <nav class="companion-shortcuts" aria-label="FolderPal tools">
             {#each nav as item}
-              <button onclick={() => void resize(item.id)}>
+              <button
+                onclick={() => {
+                  app.location = "";
+                  app.createRule = false;
+                  void resize(item.id);
+                }}
+              >
+                <item.icon size={15} aria-hidden="true" />
                 {item.label}
                 {#if item.id === "violations" && app.status?.activeViolations}
                   <span class="shortcut-count">{app.status.activeViolations}</span>
@@ -319,8 +352,10 @@
       </main>
     {/key}
   {:else}
-    <nav class="workspace-nav">
-      <button onclick={() => void resize("dashboard", true)}>← Timer</button>{#each nav as item}<button
+    <nav class="workspace-nav" aria-label="Workspace">
+      <button onclick={() => void resize("dashboard", true)}>
+        <Timer size={15} /> Timer
+      </button>{#each nav as item}<button
           aria-current={app.view === item.id ? "page" : undefined}
           class:chosen={app.view === item.id}
           onclick={() => {
@@ -329,27 +364,44 @@
             app.view = item.id;
           }}
         >
+          <item.icon size={15} aria-hidden="true" />
           {item.label}
         </button>{/each}
     </nav>
     {#if app.task || app.status?.scanning}
-      <div class="flex items-center justify-between bg-indigo-950 px-5 py-1 text-xs" role="status">
+      <div class="status-line bg-indigo-950" role="status">
         {app.task || "Indexing " + app.scanFolder + "…"}
         <button class="btn btn-sm" onclick={() => attempt(() => invoke("cancel_task"))}>Cancel</button>
       </div>
     {/if}
     {#if app.safetyAlert}
-      <div class="flex items-center justify-between gap-3 bg-rose-950 px-4 py-2 text-sm text-rose-100" role="alert">
+      <div class="status-line bg-rose-950 text-rose-100" role="alert">
         <span><strong>{app.safetyAlert.title}</strong> · {app.safetyAlert.body}</span>
         <button class="btn btn-sm" onclick={() => (app.safetyAlert = null)}>Dismiss</button>
       </div>
     {/if}
     {#key app.view}
       <main class="workspace">
+        <div class="flex items-center justify-between gap-3">
+          <h1>{nav.find((item) => item.id === app.view)?.title}</h1>
+          {#if app.view !== "settings" && !app.pro?.active}
+            <button class="btn btn-sm" onclick={() => (app.view = "settings")}>Upgrade to Pro · $20</button>
+          {/if}
+        </div>
         {#if app.view === "sessions"}<Sessions />{:else if app.view === "contracts"}<Contracts
           />{:else if app.view === "violations"}<Violations
-          />{:else if app.view === "search" || app.view === "disk"}<Search />{:else if app.view === "backup"}<Backup
-          />{:else if app.view === "duplicates"}<Duplicates />{:else}<Settings />{/if}
+          />{:else if app.view === "search" || app.view === "disk"}<Search />{:else if app.view === "backup"}
+          {#if app.pro?.active}<Backup />
+          {:else}
+            <section class="card space-y-3 p-5">
+              <h2>Back up and restore with Pro</h2>
+              <p class="helper-text">
+                Save signed snapshots, verify your backups and restore files to their original folders.
+              </p>
+              <button class="btn btn-primary" onclick={() => (app.view = "settings")}>View Pro · $20 once</button>
+            </section>
+          {/if}
+        {:else if app.view === "duplicates"}<Duplicates />{:else}<Settings />{/if}
       </main>
     {/key}
   {/if}

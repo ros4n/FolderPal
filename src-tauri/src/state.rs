@@ -127,6 +127,7 @@ pub struct ActiveSession {
 }
 
 pub struct AppState {
+    pub pro_until: Mutex<Option<Instant>>,
     pub data_dir: std::path::PathBuf,
     pub safety_work: Mutex<()>,
     pub db_path: Option<String>,
@@ -156,6 +157,7 @@ impl AppState {
         let config = Config::load(&conn)?;
         let session = db::active_session(&conn)?.map(|s| ActiveSession { id: s.id });
         Ok(Arc::new(AppState {
+            pro_until: Mutex::new(None),
             db_path: conn.path().filter(|p| !p.is_empty()).map(String::from),
             readers: if let Some(path) = conn.path().filter(|p| !p.is_empty()) {
                 (0..3)

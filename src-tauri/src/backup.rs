@@ -210,6 +210,7 @@ fn restore(repo: &Path, s: &Snapshot, overwrite: bool, task: &Task) -> Result<()
 
 #[tauri::command(async)]
 pub fn backup(app: AppHandle, state: State<'_, Shared>, request: Request) -> Result<Value> {
+    crate::pro::require(&state)?;
     let _safety = state.lock_safety();
     let task = Task::new(&state, Some(&app))?;
     let result = run(&state, &task, &request);

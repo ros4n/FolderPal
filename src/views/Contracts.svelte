@@ -35,13 +35,13 @@
   async function importRules() {
     if (!pack) return;
     importing = true;
-    const mapped = $state.snapshot(pack.rules).map(rule => ({
+    const mapped = $state.snapshot(pack.rules).map((rule) => ({
       ...rule,
-      id:null,
-      folderId:rule.folderId===null?null:mapping[rule.folderId]
+      id: null,
+      folderId: rule.folderId === null ? null : mapping[rule.folderId],
     }));
     await attempt(async () => {
-      await invoke("import_rules", {rules:mapped});
+      await invoke("import_rules", { rules: mapped });
       pack = null;
       toast("Rules imported");
     });
@@ -117,9 +117,9 @@
   }
 </script>
 
-<div class="h-full space-y-6 overflow-y-auto p-6">
+<div class="space-y-6">
   <section>
-    <div class="mb-3 flex items-center justify-between">
+    <div class="toolbar mb-3 justify-between">
       <div>
         <h2 class="text-base font-semibold text-white">Watched folders</h2>
         <p class="helper-text">FolderPal tracks changes and checks rules in these folders.</p>
@@ -134,7 +134,7 @@
 
     <div class="card divide-y divide-slate-800">
       {#each folders as folder (folder.id)}
-        <div class="flex items-center gap-4 px-4 py-3">
+        <div class="flex flex-wrap items-center gap-4 px-4 py-3">
           <div class="min-w-0 flex-1">
             <div class="selectable truncate font-medium {folder.enabled ? 'text-slate-100' : 'text-slate-500'}">
               {folder.path}
@@ -189,14 +189,16 @@
   <DeliveryGate folders={folders.filter((folder) => folder.enabled && folder.exists)} />
 
   <section>
-    <div class="mb-3 flex items-center justify-between">
+    <div class="toolbar mb-3 justify-between">
       <div>
         <h2 class="text-base font-semibold text-white">Contract rules</h2>
         <p class="helper-text">Rules flag files that fail a check when they appear or change.</p>
       </div>
-      <button class="btn" onclick={() => packFile(true)}>Export rules</button>
-      <button class="btn" onclick={() => packFile(false)}>Import pack</button>
-      <button class="btn btn-primary" onclick={() => (editing = { rule: null })}>New rule</button>
+      <div class="toolbar">
+        <button class="btn" onclick={() => packFile(true)}>Export rules</button>
+        <button class="btn" onclick={() => packFile(false)}>Import pack</button>
+        <button class="btn btn-primary" onclick={() => (editing = { rule: null })}>New rule</button>
+      </div>
     </div>
 
     <div class="card divide-y divide-slate-800">

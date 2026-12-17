@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { File, Folder } from "@lucide/svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { hierarchy, treemap } from "d3-hierarchy";
   import { app, attempt, toast, type View } from "../lib/store.svelte";
@@ -126,17 +127,16 @@
     <button class="btn btn-sm" onclick={() => go(r, "contracts")}>Create rule</button>
   </div>
 {/snippet}
-<div class="flex h-full flex-col gap-3 p-5">
+<div class="page-content">
   {#if !disk}
-    <nav class="flex gap-2">
-      <button class="btn" class:btn-primary={!history} onclick={() => (history = false)}>Current files</button>
-      <button class="btn" class:btn-primary={history} onclick={() => (history = true)}>Session history</button>
+    <nav class="segments self-start" aria-label="Search mode">
+      <button aria-pressed={!history} onclick={() => (history = false)}>Current files</button>
+      <button aria-pressed={history} onclick={() => (history = true)}>Session history</button>
     </nav>
   {/if}
   {#if history}<HistorySearch />
   {:else}
-    <div class="flex items-center gap-3">
-      <h2 class="shrink-0 text-lg">{disk ? "Disk usage" : "Find files"}</h2>
+    <div class="toolbar">
       <select
         class="input min-w-0 flex-1"
         aria-label="Watched folder"
@@ -160,7 +160,11 @@
     {#if disk}
       <div class="flex flex-wrap items-center gap-2">
         {#each crumbs as crumb, i}
-          <button class="btn btn-sm" onclick={() => (app.location = crumbs.slice(0, i + 1).join("\\"))}>
+          <button
+            class="btn btn-sm max-w-full truncate"
+            title={crumb}
+            onclick={() => (app.location = crumbs.slice(0, i + 1).join("\\"))}
+          >
             {crumb} ›
           </button>
         {/each}
@@ -213,7 +217,7 @@
         </p>
       {/if}
     {:else}
-      <div class="grid grid-cols-4 gap-2">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <input class="input" placeholder="Name contains" aria-label="File name" bind:value={name} />
         <input class="input col-span-2" placeholder="Path contains" aria-label="Path" bind:value={app.location} />
         <input class="input" placeholder="Extension" aria-label="Extension" bind:value={ext} />
@@ -238,16 +242,16 @@
               : "No matching items."}
       </p>
     {:else if !disk}
-      <div class="card min-h-32 flex-1 divide-y divide-slate-800 overflow-auto">
+      <div class="card scroll-panel divide-y divide-slate-800">
         {#each page as r}
           <button
-            class="flex w-full items-center gap-4 px-4 py-2 text-left hover:bg-white/5"
+            class="result-row flex w-full items-center gap-3 px-4 py-2 text-left"
+            aria-pressed={selected?.path === r.path}
             onclick={() => (selected = selected === r ? null : r)}
           >
+            {#if r.dir}<Folder class="text-indigo-500" size={18} />{:else}<File class="muted" size={18} />{/if}
             <span class="min-w-0 flex-1">
-              <strong class="block truncate">{r.dir ? "▸ " : ""}{r.name}</strong><span
-                class="muted block truncate text-xs"
-              >
+              <strong class="block truncate">{r.name}</strong><span class="muted block truncate text-xs">
                 {r.parent}
               </span>
             </span>

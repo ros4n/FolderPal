@@ -25,12 +25,11 @@
   });
 </script>
 
-<div class="flex h-full flex-col">
-  <header class="border-b border-slate-800 px-6 py-4">
-    <h2 class="text-base font-semibold text-white">Search all sessions</h2>
+<div class="page-content">
+  <header class="space-y-2">
     <!-- svelte-ignore a11y_autofocus -->
     <input
-      class="input mt-3"
+      class="input"
       bind:value={query}
       type="search"
       aria-label="Search file history"
@@ -42,7 +41,7 @@
       Search includes previous names and locations. Partial words match from the start of a name.
     </p>
   </header>
-  <div class="min-h-0 flex-1 overflow-y-auto">
+  <div class="card scroll-panel">
     <EventList
       events={hits}
       dated

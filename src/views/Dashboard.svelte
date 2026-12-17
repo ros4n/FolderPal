@@ -100,7 +100,7 @@
         </form>
         {#if watching === 0}
           <p class="mt-2 text-xs text-amber-300">
-            Add a folder to watch first —
+            Add a folder to watch first:
             <button class="cursor-pointer underline" onclick={() => (app.view = "contracts")}>open Folders &amp; rules</button>.
           </p>
         {/if}

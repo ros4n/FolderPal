@@ -55,10 +55,9 @@
   }
 </script>
 
-<section class="space-y-4 p-5">
-  <h2 class="text-lg">Duplicate files</h2>
-  <div class="flex items-end gap-3">
-    <label class="min-w-0 flex-1">
+<section class="space-y-4">
+  <div class="card flex flex-wrap items-end gap-3 p-4">
+    <label class="min-w-48 flex-1">
       <span class="label">Watched folder</span>
       <select
         class="input"
@@ -77,14 +76,26 @@
       <span class="label">Minimum bytes</span><input class="input w-32" type="number" min="0" bind:value={min} />
     </label>
     <button class="btn btn-primary" disabled={busy || !folder} onclick={() => run("scan")}>Find duplicates</button>
-    <button class="btn" disabled={busy || !folder} onclick={() => run("undo")}>Undo last batch</button>
+    <button class="btn" disabled={busy || !folder || !app.pro?.active} onclick={() => run("undo")}>
+      Undo last batch
+    </button>
   </div>
+  {#if !app.pro?.active}
+    <div class="toolbar">
+      <p class="muted mr-auto">Find duplicates for free. Quarantine and undo require Pro.</p>
+      <button class="btn btn-sm" onclick={() => (app.view = "settings")}>View Pro</button>
+    </div>
+  {/if}
   {#if groups?.length}
-    <div class="flex items-center gap-3">
-      <strong class="mr-auto">{groups.length} groups · {formatSize(reclaim)} reclaimable</strong>
+    <div class="toolbar">
+      <strong class="mr-auto">
+        {groups.length}
+        {groups.length === 1 ? "group" : "groups"} · {formatSize(reclaim)} reclaimable
+      </strong>
       <button class="btn" onclick={rule}>Create no-duplicates rule</button>
-      <button class="btn btn-danger" disabled={busy || !paths.length} onclick={() => run("move")}>
-        Quarantine {paths.length} copies
+      <button class="btn btn-danger" disabled={busy || !paths.length || !app.pro?.active} onclick={() => run("move")}>
+        Quarantine {paths.length}
+        {paths.length === 1 ? "copy" : "copies"}
       </button>
     </div>
     {#each groups as g}
@@ -96,7 +107,9 @@
               type="checkbox"
               bind:group={paths}
               value={path}
-              disabled={busy || (!paths.includes(path) && g.paths.filter((p) => !paths.includes(p)).length === 1)}
+              disabled={!app.pro?.active ||
+                busy ||
+                (!paths.includes(path) && g.paths.filter((p) => !paths.includes(p)).length === 1)}
             />
             <span class="w-24 shrink-0 text-xs">{paths.includes(path) ? "Quarantine" : "Keep"}</span>{path}
           </label>
@@ -110,7 +123,7 @@
         : groups
           ? "No identical files found."
           : folder
-            ? "Scan a watched folder, then select copies to quarantine. One verified copy must remain."
+            ? "Scan a watched folder to compare files with identical content."
             : "Add a watched folder in Folders first."}
     </p>
   {/if}

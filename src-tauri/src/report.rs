@@ -368,9 +368,7 @@ pub fn export_delivery_report(
     template: ReportTemplate,
 ) -> Result<String> {
     let _lock = state.lock_safety();
-    if !brand.trim().is_empty() || template != ReportTemplate::Midnight {
-        crate::pro::require(&state)?;
-    }
+    crate::pro::require(&state)?;
     if !path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))

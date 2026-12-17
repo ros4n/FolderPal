@@ -81,6 +81,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         .ok_or_else(|| Error::msg("Choose an enabled watched folder"))?;
     let root = validate_root(state, Path::new(&folder.path))?;
     contract::scan_folder(app, state, folder_id)?;
+    let paid = crate::pro::require(state).is_ok();
     let conn = state.db();
     let mut stmt = conn.prepare(&format!(
         "SELECT {} FROM violations v JOIN rules r ON r.id = v.rule_id
@@ -118,6 +119,10 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         let source = checked_path(&root, Path::new(relative))?;
         let meta = fs::symlink_metadata(&source)?;
         if !meta.is_file() {
+            continue;
+        }
+        // Basic can run the gate but cannot quarantine duplicate copies through it.
+        if !paid && specs.iter().any(|s| matches!(s, RuleSpec::NoDuplicates)) {
             continue;
         }
         let destination = if specs.iter().any(|spec| {

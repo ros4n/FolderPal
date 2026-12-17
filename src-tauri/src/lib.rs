@@ -138,6 +138,7 @@ pub fn run() {
             report::verify_delivery_report,
             pro::pro_status,
             pro::activate_pro,
+            pro::buy_pro,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FolderPal");

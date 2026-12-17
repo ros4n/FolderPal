@@ -89,7 +89,7 @@
   }
 </script>
 
-<div class="history-layout">
+<div class="card history-layout overflow-hidden">
   <aside class="history-list">
     <h2 class="px-4 pt-5 pb-3 text-base font-semibold text-white">Sessions</h2>
     <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -116,7 +116,7 @@
     </div>
   </aside>
 
-  <section class="flex min-w-0 flex-1 flex-col">
+  <section class="flex min-h-0 min-w-0 flex-1 flex-col">
     {#if selected}
       <header class="history-heading">
         <div class="history-title">
@@ -155,8 +155,15 @@
       <div class="min-h-0 flex-1 overflow-y-auto">
         {#if selected.endedAt !== null}
           {#key selected.id}
-            <SessionTools session={selected} />
-            <SessionReplay session={selected} />
+            {#if app.pro?.active}
+              <SessionTools session={selected} />
+              <SessionReplay session={selected} />
+            {:else}
+              <div class="toolbar border-b border-slate-800 px-4 py-3">
+                <p class="muted mr-auto text-xs">Replay, rollback and signed reports are included in Pro.</p>
+                <button class="btn btn-sm" onclick={()=>app.view="settings"}>View Pro</button>
+              </div>
+            {/if}
           {/key}
         {/if}
         <EventList
@@ -166,7 +173,7 @@
         />
       </div>
     {:else}
-      <p class="muted m-auto">Select a session to view its file activity.</p>
+      <p class="empty-copy m-auto">Select a session to view its file activity.</p>
     {/if}
   </section>
 </div>

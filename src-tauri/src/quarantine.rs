@@ -299,6 +299,7 @@ pub fn duplicate_batch(
     folder: i64,
     paths: Option<Vec<String>>,
 ) -> Result<()> {
+    crate::pro::require(&state)?;
     let _guard = state.lock_safety();
     let result = batch(&state, folder, paths);
     contract::scan_in_background(app, state.inner().clone());

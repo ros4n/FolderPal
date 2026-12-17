@@ -198,8 +198,8 @@
   }
 </script>
 
-<div class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6">
-  <form class="card flex max-h-full w-full max-w-2xl flex-col bg-slate-900" onsubmit={save}>
+<div class="confirm-layer">
+  <form class="card flex max-h-full w-full max-w-2xl flex-col justify-self-center" onsubmit={save}>
     <header class="flex items-center justify-between border-b border-slate-800 px-5 py-3">
       <h2 class="text-base font-semibold text-white">{initial ? "Edit rule" : "New rule"}</h2>
       <button type="button" class="btn btn-ghost btn-sm" onclick={() => onclose(false)}>Close</button>

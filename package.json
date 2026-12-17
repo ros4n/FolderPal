@@ -12,6 +12,7 @@
     "icon": "node scripts/make-icon.mjs && tauri icon app-icon.png"
   },
   "dependencies": {
+    "@lucide/svelte": "^1.91.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "d3-hierarchy": "^3.1.3"
