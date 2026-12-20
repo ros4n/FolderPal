@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0e141f" />
+    <title>FolderPal | Every folder, on the record</title>
+    <meta
+      name="description"
+      content="FolderPal records what changes during your work sessions and checks watched folders against rules you define. Download Basic free or upgrade to Pro for $20 once."
+    />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="assets/fonts/atkinson-next.ttf" as="font" type="font/ttf" crossorigin />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="FolderPal | Every folder, on the record" />
+    <meta property="og:description" content="Track what changes during work sessions and validate your folders against rules you define. Basic is free. Pro costs $20 once." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="FolderPal | Every folder, on the record" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <script src="assets/init.js"></script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "FolderPal",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Windows 10, Windows 11",
+        "description": "Work-session file tracking and real-time folder contract validation.",
+        "offers": [
+          {
+            "@type": "Offer",
+            "name": "Basic",
+            "price": "0",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock"
+          },
+          {
+            "@type": "Offer",
+            "name": "Pro",
+            "price": "20",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock"
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="logo-mark" viewBox="0 0 24 24">
+        <rect x="5" y="8" width="3.2" height="8" rx="1.6" fill="currentColor" />
+        <rect x="10.4" y="5.5" width="3.2" height="13" rx="1.6" fill="currentColor" />
+        <rect x="15.8" y="8" width="3.2" height="8" rx="1.6" fill="currentColor" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 4v10.5M7.5 10.5 12 15l4.5-4.5" />
+        <path d="M5 17.5V19h14v-1.5" />
+      </symbol>
+      <symbol id="i-session" viewBox="0 0 24 24">
+        <circle cx="12" cy="13" r="7.5" />
+        <path d="M12 9.5V13l2.5 1.6M9 2.5h6M12 2.5v2.2" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3.5 7.5a2 2 0 0 1 2-2h3.4l2 2H18.5a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z" />
+      </symbol>
+      <symbol id="i-radar" viewBox="0 0 24 24">
+        <path d="M12 12 18.5 5.5" />
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="4.5" />
+        <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24">
+        <path d="M18 8.5a6 6 0 0 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" />
+        <path d="M10 19a2.4 2.4 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="9" y="9" width="11" height="11" rx="2.2" />
+        <path d="M15 5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 5 6v5.5c0 4.4 3 7.6 7 9.5 4-1.9 7-5.1 7-9.5V6z" />
+        <path d="m9 11.8 2.1 2.1L15.4 9.6" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m15.4 15.4 4.1 4.1" />
+      </symbol>
+      <symbol id="i-drive" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2.2" />
+        <path d="M3 12h18M7 15.5h.01M11 15.5h.01" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m4.5 12.5 5 5L19.5 7" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M4.5 12h15M13.5 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-windows" viewBox="0 0 24 24">
+        <path d="M3.5 5.5 10.5 4v7H3.5zM12 3.7 20.5 2v9H12zM3.5 12.5h7v7L3.5 18zM12 12.5h8.5V22L12 20.3z" />
+      </symbol>
+      <symbol id="i-upgrade" viewBox="0 0 24 24">
+        <path d="M2 8.5a14 14 0 0 1 20 0M5.5 12.2a9 9 0 0 1 13 0M9 15.8a4.5 4.5 0 0 1 6 0" />
+        <path d="M12 19.5h.01" />
+        <path d="M3 3l18 18" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2" />
+        <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="M12 3.5c.7 4.2 2.8 6.3 7 7-4.2.7-6.3 2.8-7 7-.7-4.2-2.8-6.3-7-7 4.2-.7 6.3-2.8 7-7Z" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 1.8" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
+        <path d="M3.5 4v3.2h3.2M12 8v4.3l2.8 1.7" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 12a8 8 0 1 1-2.4-5.7" />
+        <path d="M20 4v4.5h-4.5" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="m12 3 9 5-9 5-9-5z" />
+        <path d="m3 13 9 5 9-5" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z" />
+        <path d="M13 3v6h6" />
+      </symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24">
+        <path d="m4 20 10.5-10.5M14 3.5V6M20.5 6h-2.2M18.5 3.5l-1.6 1.6" />
+        <path d="m9 9 6 6" />
+      </symbol>
+    </svg>
+
+    <header class="site-header" id="top">
+      <nav class="nav container" aria-label="Primary">
+        <a class="brand" href="#top" aria-label="FolderPal home">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><use href="#logo-mark" /></svg>
+          </span>
+          <span class="brand-name">FolderPal</span>
+        </a>
+        <div class="nav-links" id="nav-links">
+          <a href="#features">Features</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+        </div>
+        <div class="nav-cta">
+          <a class="btn btn-ghost nav-login" data-buy href="#pricing">Buy Pro · $20</a>
+          <a class="btn btn-primary" data-download href="#pricing">Download free</a>
+          <button class="nav-toggle" id="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
+            <svg class="icon"><use href="#i-menu" /></svg>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main">
+      <!-- HERO -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="hero-copy">
+            <a class="pill reveal" href="#features">
+              <span class="pill-dot" aria-hidden="true"></span>
+              New in v0.2.0 · Explore watched folders
+              <svg class="icon icon-sm"><use href="#i-arrow" /></svg>
+            </a>
+            <h1 id="hero-title" class="reveal">
+              Every folder,<br />
+              <span class="grad-text">on the record.</span>
+            </h1>
+            <p class="lede reveal">
+              FolderPal records what changes during your work sessions and checks watched folders
+              against rules you define on Windows.
+            </p>
+            <div class="hero-actions reveal">
+              <a class="btn btn-primary btn-lg" data-download href="#pricing">
+                <svg class="icon"><use href="#i-download" /></svg>
+                Download FolderPal free
+              </a>
+              <a class="btn btn-soft btn-lg" data-buy href="#pricing">
+                <svg class="icon"><use href="#i-spark" /></svg>
+                Buy Pro for $20
+              </a>
+            </div>
+            <ul class="hero-trust reveal">
+              <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Basic free forever</li>
+              <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Pro $20 once</li>
+              <li><svg class="icon icon-sm"><use href="#i-check" /></svg> No subscription</li>
+            </ul>
+          </div>
+
+          <div class="hero-stage reveal">
+            <div class="stage-orbit" aria-hidden="true"></div>
+            <div class="app-window" data-tilt>
+              <div class="aw-bar">
+                <span class="aw-brand"><span class="mark mark-xs" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#logo-mark" /></svg></span> FolderPal</span>
+                <span class="aw-actions"><span class="aw-chip">Pin</span><span class="aw-chip">Mini</span><span class="aw-close">✕</span></span>
+              </div>
+              <div class="aw-body">
+                <div class="focus-surface running">
+                  <div class="focus-row">
+                    <div>
+                      <div class="eyebrow">Q4 deliverables audit</div>
+                      <div class="clock" data-timer>00:42:18</div>
+                    </div>
+                    <span class="fake-btn running">Finish</span>
+                  </div>
+                  <div class="pulse-line" aria-hidden="true"><span></span></div>
+                </div>
+                <div class="aw-activity">
+                  <div class="aw-label">Session activity <span>128</span></div>
+                  <div class="file-row"><span>brand-guidelines.pdf</span><em class="tag-create">created</em></div>
+                  <div class="file-row"><span>logo-final-v9.svg</span><em class="tag-edit">edited</em></div>
+                  <div class="file-row"><span>contracts/2024-Q4</span><em class="tag-rename">renamed</em></div>
+                </div>
+                <div class="shortcut-grid" aria-hidden="true">
+                  <span><svg class="icon icon-xs"><use href="#i-history" /></svg>History</span>
+                  <span><svg class="icon icon-xs"><use href="#i-folder" /></svg>Folders</span>
+                  <span><svg class="icon icon-xs"><use href="#i-bell" /></svg>Alerts</span>
+                  <span><svg class="icon icon-xs"><use href="#i-search" /></svg>Search</span>
+                  <span><svg class="icon icon-xs"><use href="#i-drive" /></svg>Backup</span>
+                  <span><svg class="icon icon-xs"><use href="#i-copy" /></svg>Dupes</span>
+                  <span><svg class="icon icon-xs"><use href="#i-layers" /></svg>Disk</span>
+                  <span><svg class="icon icon-xs"><use href="#i-shield" /></svg>Rules</span>
+                </div>
+              </div>
+            </div>
+            <div class="float-chip chip-ok">
+              <span class="chip-ic ok"><svg class="icon icon-sm"><use href="#i-check" /></svg></span>
+              <div><strong>Contract passed</strong><small>0 violations</small></div>
+            </div>
+            <div class="float-chip chip-count">
+              <span class="chip-ic"><svg class="icon icon-sm"><use href="#i-radar" /></svg></span>
+              <div><strong>+12 changes</strong><small>tracked just now</small></div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-marquee" aria-hidden="true">
+          <div class="marquee-track">
+            <span>Work sessions</span><i></i><span>Folder contracts</span><i></i><span>USN journal</span><i></i><span>Signed delivery reports</span><i></i><span>Duplicate quarantine</span><i></i><span>Backup &amp; restore</span><i></i><span>Mass-change alerts</span><i></i>
+            <span>Work sessions</span><i></i><span>Folder contracts</span><i></i><span>USN journal</span><i></i><span>Signed delivery reports</span><i></i><span>Duplicate quarantine</span><i></i><span>Backup &amp; restore</span><i></i><span>Mass-change alerts</span><i></i>
+          </div>
+        </div>
+      </section>
+
+      <!-- TRUST STRIP -->
+      <section class="strip" aria-label="At a glance">
+        <div class="container strip-grid">
+          <div class="strip-item reveal">
+            <svg class="icon"><use href="#i-lock" /></svg>
+            <div><strong>Live activity</strong><span>See changes as you work</span></div>
+          </div>
+          <div class="strip-item reveal">
+            <svg class="icon"><use href="#i-radar" /></svg>
+            <div><strong>Real-time</strong><span>NTFS USN journal + fallback</span></div>
+          </div>
+          <div class="strip-item reveal">
+            <svg class="icon"><use href="#i-shield" /></svg>
+            <div><strong>Verifiable</strong><span>Ed25519 signed reports</span></div>
+          </div>
+          <div class="strip-item reveal">
+            <svg class="icon"><use href="#i-spark" /></svg>
+            <div><strong>$20 once</strong><span>No subscription, ever</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES -->
+      <section class="section" id="features" aria-labelledby="features-title">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow-pill">Feature tour</span>
+            <h2 id="features-title">A quiet, complete file copilot</h2>
+            <p>
+              FolderPal watches the folders that matter while you work, and then proves what happened.
+              Track edits, check deliveries and recover your work.
+            </p>
+          </div>
+
+          <div class="bento">
+            <article class="feature feature-wide reveal">
+              <div class="feature-body">
+                <span class="feature-ic"><svg class="icon"><use href="#i-session" /></svg></span>
+                <h3>Work sessions that remember</h3>
+                <p>
+                  Name a session, press Begin, and FolderPal records every create, edit, rename and
+                  delete. Review live activity, browse history, search across sessions, or export to
+                  CSV and JSON.
+                </p>
+                <ul class="tag-list">
+                  <li>Live activity</li><li>CSV / JSON export</li><li class="pro-tag">Pro: timelines</li>
+                </ul>
+              </div>
+              <div class="feature-visual mini-history" aria-hidden="true">
+                <div class="mini-head"><span>History</span><span class="mini-tag">128 events</span></div>
+                <div class="mini-row active"><span class="mini-dot"></span><div><strong>Q4 deliverables audit</strong><small>42m · 128 changes</small></div></div>
+                <div class="mini-row"><span class="mini-dot"></span><div><strong>Website refresh</strong><small>1h 12m · 341 changes</small></div></div>
+                <div class="mini-row"><span class="mini-dot"></span><div><strong>Client handoff</strong><small>18m · 54 changes</small></div></div>
+                <div class="mini-export"><span>Export</span><b>CSV</b><b>JSON</b></div>
+              </div>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-ic"><svg class="icon"><use href="#i-folder" /></svg></span>
+              <h3>Folder contracts</h3>
+              <p>Enforce filename patterns, extensions, size, empty files, name length, folder depth and duplicate content, per folder or globally.</p>
+              <div class="chips-row" aria-hidden="true">
+                <span class="chip-ok-sm">*.pdf</span><span class="chip-bad-sm">.tmp</span><span class="chip-ok-sm">≤ 25 MB</span><span class="chip-ok-sm">depth 3</span>
+              </div>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-ic"><svg class="icon"><use href="#i-radar" /></svg></span>
+              <h3>Live monitoring</h3>
+              <p>Uses the NTFS USN change journal where available and gracefully falls back to the standard filesystem watcher.</p>
+              <div class="meter" aria-hidden="true"><span></span></div>
+              <small class="feature-note">Watching · 4 folders · 2,184 files</small>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-ic"><svg class="icon"><use href="#i-bell" /></svg></span>
+              <h3>Mass-change alerts</h3>
+              <p>Flags 12+ watched paths deleted, moved or renamed within five seconds. Plant a canary file for a tripwire on tampering.</p>
+            </article>
+
+            <article class="feature feature-wide reveal">
+              <span class="feature-pro">Pro</span>
+              <div class="feature-body">
+                <span class="feature-ic"><svg class="icon"><use href="#i-shield" /></svg></span>
+                <h3>Signed delivery reports</h3>
+                <p>
+                  Export a PDF plus a signed manifest with file hashes, timestamps and an Ed25519
+                  signature. Recipients verify integrity and match the fingerprint: proof you can hand over.
+                </p>
+                <ul class="tag-list"><li>PDF + manifest</li><li>Ed25519 signature</li><li>Signature verification</li></ul>
+              </div>
+              <div class="feature-visual mini-report" aria-hidden="true">
+                <div class="report-card">
+                  <div class="report-top"><span class="ic-file"><svg class="icon icon-sm"><use href="#i-file" /></svg></span><div><strong>delivery-report.pdf</strong><small>2.4 MB · signed</small></div><span class="verified">✓ Verified</span></div>
+                  <div class="report-lines"><span style="width:92%"></span><span style="width:74%"></span><span style="width:84%"></span></div>
+                  <div class="report-foot"><span>BLAKE3 · 7f3a…c9e2</span><span>Ed25519</span></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-pro">Pro</span>
+              <span class="feature-ic"><svg class="icon"><use href="#i-copy" /></svg></span>
+              <h3>Duplicate quarantine</h3>
+              <p>BLAKE3 sampling and full hashes find copies. Quarantine the extras safely, with a separate undo journal.</p>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-ic"><svg class="icon"><use href="#i-search" /></svg></span>
+              <h3>Search, disk &amp; reconcile</h3>
+              <p>Search current files or session events, map disk usage with a treemap, and rescan after a missed change.</p>
+            </article>
+
+            <article class="feature reveal">
+              <span class="feature-pro">Pro</span>
+              <span class="feature-ic"><svg class="icon"><use href="#i-drive" /></svg></span>
+              <h3>Backup &amp; restore</h3>
+              <p>Deduplicated FastCDC chunks, signed manifests, Zstandard compression, and restore verified file by file.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SHOWCASE -->
+      <section class="section section-alt" id="workflow" aria-labelledby="workflow-title">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow-pill">How it works</span>
+            <h2 id="workflow-title">Set it up once. Work with confidence.</h2>
+            <p>Three small steps on your desktop, then FolderPal stays out of the way in a tidy always-on-top companion.</p>
+          </div>
+
+          <div class="step-grid">
+            <div class="step reveal"><span class="step-no">01</span><h3>Add your folders</h3><p>Pick the folders to watch and toggle recursive monitoring. FolderPal indexes the folders you choose.</p></div>
+            <div class="step reveal"><span class="step-no">02</span><h3>Write the contract</h3><p>Allow PDFs, block temp files, cap size and depth. Apply one rule to a folder or to all of them.</p></div>
+            <div class="step reveal"><span class="step-no">03</span><h3>Work &amp; review</h3><p>Start a session before editing. Finish, then review, export or roll back. Press Ctrl + Alt + Space to expand.</p></div>
+          </div>
+
+          <div class="showcase reveal">
+            <div class="showcase-copy">
+              <span class="eyebrow-pill subtle">Sessions</span>
+              <h3>Finish a task with a receipt.</h3>
+              <p>
+                Every session becomes a timeline you can search, export or reverse. Turn on session
+                rollback and FolderPal snapshots the folders before you start, so a bad script is
+                just an undo away.
+              </p>
+              <ul class="check-list">
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Preview and undo a rollback with a recovery copy</li>
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Find any change across every past session</li>
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Estimate true active time from file events</li>
+              </ul>
+            </div>
+            <div class="showcase-visual">
+              <div class="ui-card">
+                <div class="ui-head"><span class="ui-title">Session history</span><span class="ui-pill">4 sessions</span></div>
+                <div class="tl">
+                  <div class="tl-row"><span class="tl-time">09:14</span><span class="tl-marker create"></span><span class="tl-file">brief.pdf</span><em class="tag-create">created</em></div>
+                  <div class="tl-row"><span class="tl-time">09:22</span><span class="tl-marker edit"></span><span class="tl-file">copy.docx</span><em class="tag-edit">edited</em></div>
+                  <div class="tl-row"><span class="tl-time">09:40</span><span class="tl-marker rename"></span><span class="tl-file">assets/img-04 → hero</span><em class="tag-rename">renamed</em></div>
+                  <div class="tl-row"><span class="tl-time">10:02</span><span class="tl-marker delete"></span><span class="tl-file">draft-old.psd</span><em class="tag-delete">deleted</em></div>
+                </div>
+                <div class="ui-foot"><span class="ui-meta">128 events · 42m</span><span class="ui-btns"><b>Export CSV</b><b>Rollback</b></span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="showcase flip reveal">
+            <div class="showcase-copy">
+              <span class="eyebrow-pill subtle">Contracts</span>
+              <h3>Your folder conventions, enforced.</h3>
+              <p>
+                Turn “please keep this clean” into something the app checks. Rules validate names,
+                extensions, sizes, depth and duplicates as files land, and the delivery gate
+                proposes safe fixes you approve first.
+              </p>
+              <ul class="check-list">
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Suggested renames and quarantines you confirm</li>
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Import / export rules as JSON packs</li>
+                <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Undo the latest batch of fixes</li>
+              </ul>
+            </div>
+            <div class="showcase-visual">
+              <div class="ui-card">
+                <div class="ui-head"><span class="ui-title">Folder contract · Final deliverables</span><span class="ui-toggle on" aria-hidden="true"></span></div>
+                <div class="rule"><span class="rule-ic ok"><svg class="icon icon-sm"><use href="#i-check" /></svg></span><div><strong>Allowed extensions</strong><small>pdf, png, jpg</small></div><em class="state ok">pass</em></div>
+                <div class="rule"><span class="rule-ic ok"><svg class="icon icon-sm"><use href="#i-check" /></svg></span><div><strong>Forbidden extensions</strong><small>tmp, bak, ~</small></div><em class="state ok">pass</em></div>
+                <div class="rule"><span class="rule-ic warn"><svg class="icon icon-sm"><use href="#i-bell" /></svg></span><div><strong>Max file size</strong><small>25 MB · 2 files over</small></div><em class="state warn">2 issues</em></div>
+                <div class="rule"><span class="rule-ic ok"><svg class="icon icon-sm"><use href="#i-check" /></svg></span><div><strong>No duplicate content</strong><small>BLAKE3 full hash</small></div><em class="state ok">pass</em></div>
+                <div class="ui-foot"><span class="ui-meta">Checked just now</span><span class="ui-btns"><b>Delivery gate</b></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PRO -->
+      <section class="section pro-band" aria-labelledby="pro-title">
+        <div class="container pro-inner reveal">
+          <div class="pro-copy">
+            <span class="eyebrow-pill"><svg class="icon icon-sm"><use href="#i-spark" /></svg> FolderPal Pro</span>
+            <h2 id="pro-title">Get FolderPal Pro for $20 once.</h2>
+            <p>Replay a session, send signed delivery reports and restore files from verified backups.</p>
+          </div>
+          <div class="pro-actions">
+            <a class="btn btn-primary btn-lg" data-buy href="#pricing">Buy Pro for $20 <svg class="icon"><use href="#i-arrow" /></svg></a>
+            <a class="btn btn-soft btn-lg" href="#pricing">Compare plans</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- PRICING -->
+      <section class="section section-alt" id="pricing" aria-labelledby="pricing-title">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="eyebrow-pill">Plans</span>
+            <h2 id="pricing-title">Free to start. Pro when you need it.</h2>
+            <p>Download Basic free or upgrade to Pro for $20 once.</p>
+          </div>
+
+          <div class="plans">
+            <div class="plan reveal">
+              <div class="plan-head">
+                <span class="plan-badge free">Basic</span>
+                <h3>FolderPal Basic</h3>
+                <p>Track work sessions, enforce folder rules and keep your catalog clean.</p>
+                <div class="price"><span class="amt amt-free">Free</span></div>
+                <div class="price-sub">Download for Windows 10 &amp; 11</div>
+                <a class="btn btn-soft btn-lg btn-block" data-download href="#pricing">
+                  <svg class="icon"><use href="#i-download" /></svg>
+                  Download Basic
+                </a>
+                <div class="pay-note">Free forever · No account required</div>
+              </div>
+              <div class="plan-features">
+                <div class="pf-title">Included in Basic</div>
+                <ul>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Work sessions &amp; live activity</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Folder contracts &amp; delivery gate</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Search, disk map &amp; reconcile</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Mass-change &amp; canary alerts</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Session history, CSV &amp; JSON export</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Lifetime updates included</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="plan plan-pro reveal" data-spotlight>
+              <div class="plan-glow" aria-hidden="true"></div>
+              <div class="plan-head">
+                <span class="plan-badge">Pro</span>
+                <h3>FolderPal Pro</h3>
+                <p>The full toolkit for reviewing, proving and protecting your file work.</p>
+                <div class="price"><span class="cur">$</span><span class="amt">20</span><span class="once">one time</span></div>
+                <div class="price-sub">Everything in Basic, plus the advanced tools</div>
+                <a class="btn btn-primary btn-lg btn-block" data-buy href="#pricing">
+                  <svg class="icon"><use href="#i-spark" /></svg>
+                  Buy Pro for $20
+                </a>
+                <div class="pay-note"><svg class="icon icon-xs"><use href="#i-lock" /></svg> Stripe Checkout · $20 USD once · 14-day refund</div>
+              </div>
+              <div class="plan-features">
+                <div class="pf-title">Everything in Basic, plus</div>
+                <ul>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Playable session timelines</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Branded report templates</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Signed delivery reports</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Duplicate quarantine &amp; undo</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Backup, verify &amp; restore</li>
+                  <li><svg class="icon icon-sm"><use href="#i-check" /></svg> Session rollback &amp; undo</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-notes reveal">
+            <div class="plan-note">
+              <svg class="icon"><use href="#i-lock" /></svg>
+              <div><strong>Secure checkout</strong><span>Payment handled by Stripe.</span></div>
+            </div>
+            <div class="plan-note">
+              <svg class="icon"><use href="#i-upgrade" /></svg>
+              <div><strong>One-time upgrade</strong><span>No automatic renewal.</span></div>
+            </div>
+            <div class="plan-note">
+              <svg class="icon"><use href="#i-refresh" /></svg>
+              <div><strong>Updates included</strong><span>Future versions on the same license.</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section" id="faq" aria-labelledby="faq-title">
+        <div class="container faq-wrap">
+          <div class="section-head align-left reveal">
+            <span class="eyebrow-pill">FAQ</span>
+            <h2 id="faq-title">Good questions</h2>
+            <p>Still curious? Everything about licensing, privacy and compatibility lives here.</p>
+          </div>
+          <div class="faq-list reveal">
+            <details class="faq-item" open>
+              <summary>Is FolderPal really free? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>Yes. FolderPal Basic is free forever on Windows 10 and 11: download it, no account or payment needed. Pro is an optional one-time upgrade for the advanced review, proof and protection tools.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>What's the difference between Basic and Pro? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>Basic covers work sessions, live activity, folder contracts, search, disk maps, alerts and CSV/JSON export. Pro adds playable session timelines, branded report templates, signed delivery reports, duplicate quarantine, backup and restore, and session rollback.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>Does FolderPal send my data anywhere? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>FolderPal does not send your file names, contents or session history to the payment service. Stripe processes your payment. Pro sends an activation code and a random verification challenge to the licensing service at activation, startup and periodically while running.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>Which Windows versions are supported? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>FolderPal is built for Windows 10 and 11 (64-bit) and uses Microsoft Edge WebView2. It relies on the NTFS USN change journal when available, with a standard filesystem watcher fallback.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>Is the $20 really a one-time payment? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>Yes. Pro is $20 once, not a subscription. You keep the Pro features for life on Windows, including future updates, with no recurring account to maintain.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>How does license activation work? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>After Stripe confirms your $20 payment, copy your activation code into <strong>Settings → FolderPal Pro</strong>. Keep the code private. Pro needs an internet connection to confirm your purchase periodically.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>Are backups encrypted? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>No. Backups are unencrypted and deduplicated, and the repository uses a signing key. Keep both the repository and the key in a secure location, as the app itself documents.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>Can I use it on more than one PC? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>FolderPal is portable and a single license can be activated on your own Windows machines. Disable the File Explorer integration before moving a portable executable.</p></div>
+            </details>
+            <details class="faq-item">
+              <summary>What if Pro isn't for me? <svg class="icon"><use href="#i-chevron" /></svg></summary>
+              <div class="faq-body"><p>You're covered by a 14-day refund window on Pro. If it doesn't fit how you work, reach out and we'll sort it out. Basic stays free either way.</p></div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL CTA -->
+      <section class="final-cta">
+        <div class="container">
+          <div class="cta-card reveal">
+            <div class="cta-glow" aria-hidden="true"></div>
+            <span class="mark mark-lg" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#logo-mark" /></svg></span>
+            <h2>Start free. Go Pro when you're ready.</h2>
+            <p>Download Basic free or upgrade to Pro for $20 once.</p>
+            <div class="cta-actions">
+              <a class="btn btn-primary btn-lg" data-download href="#pricing"><svg class="icon"><use href="#i-download" /></svg> Download FolderPal free</a>
+              <a class="btn btn-soft btn-lg" data-buy href="#pricing">Buy Pro for $20</a>
+            </div>
+            <div class="cta-note"><svg class="icon icon-xs"><use href="#i-windows" /></svg> For Windows 10 &amp; 11 · Basic free forever · Pro $20 once</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top">
+            <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#logo-mark" /></svg></span>
+            <span class="brand-name">FolderPal</span>
+          </a>
+          <p>Work-session file tracking and real-time folder contract validation.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Product</h4>
+          <a data-download href="#pricing">Download free</a>
+          <a href="#features">Features</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+        </div>
+        <div class="footer-col">
+          <h4>Resources</h4>
+          <a href="#faq">Activate license</a>
+          <a href="#faq">Getting started</a>
+          <a href="#faq">Backup guide</a>
+          <a href="#faq">Support</a>
+        </div>
+        <div class="footer-col">
+          <h4>Legal</h4>
+          <a href="#faq">Privacy</a>
+          <a href="#faq">Terms</a>
+          <a href="#faq">Refunds</a>
+          <a href="#faq">License</a>
+        </div>
+      </div>
+      <div class="container footer-bottom">
+        <span>© <span id="year">2026</span> FolderPal. All rights reserved.</span>
+        <span class="footer-made">Made for people who care where their files land.</span>
+      </div>
+    </footer>
+
+    <script src="assets/app.js" defer></script>
+  </body>
+</html>

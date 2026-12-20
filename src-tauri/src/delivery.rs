@@ -1,25 +1,18 @@
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::error::{Error, Result};
 use crate::models::{Folder, RuleSpec, Violation};
 use crate::rules::Facts;
 use crate::safety::{checked_path, validate_root};
-use crate::state::{AppState, Config, Shared};
+use crate::state::{Config, Shared};
 use crate::{contract, db, util};
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Fix {
-    source: PathBuf,
-    destination: Option<PathBuf>,
-    hash: String,
-}
-
+use crate::quarantine::{self, hash, journal_root, latest_journal, Fix};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliveryPlan {
@@ -28,43 +21,6 @@ pub struct DeliveryPlan {
     token: String,
     undo_available: bool,
     unverified_duplicates: usize,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Journal {
-    root: PathBuf,
-    fixes: Vec<Fix>,
-}
-
-fn journal_root(state: &AppState, folder: &Folder) -> PathBuf {
-    let key = blake3::hash(folder.path.to_lowercase().as_bytes())
-        .to_hex()
-        .to_string();
-    state.data_dir.join("delivery").join(key)
-}
-
-fn latest_journal(state: &AppState, folder: &Folder) -> Result<Option<PathBuf>> {
-    let root = journal_root(state, folder);
-    if !root.try_exists()? {
-        return Ok(None);
-    }
-    let mut latest = None;
-    for entry in fs::read_dir(root)? {
-        let path = entry?.path();
-        if path.file_name().is_some_and(|name| {
-            name.to_string_lossy()
-                .starts_with(|c: char| c.is_ascii_digit())
-        }) && path.join("manifest.json").is_file()
-            && latest.as_ref().is_none_or(|previous| &path > previous)
-        {
-            latest = Some(path);
-        }
-    }
-    Ok(latest)
-}
-
-fn hash(path: &Path) -> Result<String> {
-    Ok(util::hash_file(&path.to_string_lossy())?)
 }
 
 fn proposed_name(cfg: &Config, folder: &Folder, path: &Path, size: u64) -> Option<String> {
@@ -77,7 +33,7 @@ fn proposed_name(cfg: &Config, folder: &Folder, path: &Path, size: u64) -> Optio
     let limit = cfg
         .rules
         .iter()
-        .filter(|rule| rule.applies(folder.id, old))
+        .filter(|rule| rule.rule.target == "file" && rule.applies(folder.id, old))
         .filter_map(|rule| match rule.rule.spec {
             RuleSpec::MaxNameLength { length } => Some(length),
             _ => None,
@@ -110,7 +66,10 @@ fn proposed_name(cfg: &Config, folder: &Folder, path: &Path, size: u64) -> Optio
         && cfg
             .rules
             .iter()
-            .filter(|rule| rule.applies(folder.id, old) || rule.applies(folder.id, &name))
+            .filter(|rule| {
+                rule.rule.target == "file" && rule.applies(folder.id, old)
+                    || rule.rule.target == "file" && rule.applies(folder.id, &name)
+            })
             .all(|rule| rule.check(&facts).is_none()))
     .then_some(name)
 }
@@ -122,6 +81,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         .ok_or_else(|| Error::msg("Choose an enabled watched folder"))?;
     let root = validate_root(state, Path::new(&folder.path))?;
     contract::scan_folder(app, state, folder_id)?;
+    let paid = crate::pro::require(state).is_ok();
     let conn = state.db();
     let mut stmt = conn.prepare(&format!(
         "SELECT {} FROM violations v JOIN rules r ON r.id = v.rule_id
@@ -161,6 +121,10 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         if !meta.is_file() {
             continue;
         }
+        // Basic can run the gate but cannot quarantine duplicate copies through it.
+        if !paid && specs.iter().any(|s| matches!(s, RuleSpec::NoDuplicates)) {
+            continue;
+        }
         let destination = if specs.iter().any(|spec| {
             matches!(
                 spec,
@@ -174,7 +138,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         {
             let digest = hash(&source)?;
             let mut peers = conn.prepare(
-                "SELECT path FROM file_index WHERE folder_id = ?1 AND hash = ?2 ORDER BY path",
+                "SELECT path FROM files WHERE is_dir=0 AND folder_id = ?1 AND hash = ?2 ORDER BY path",
             )?;
             let paths = peers.query_map(rusqlite::params![folder_id, digest], |row| {
                 row.get::<_, String>(0)
@@ -233,7 +197,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         });
     }
     let mut stmt = conn.prepare(
-        "SELECT path FROM file_index WHERE folder_id = ?1 AND size > 0 AND hash IS NULL",
+        "SELECT path FROM files WHERE is_dir=0 AND folder_id = ?1 AND size > 0 AND hash IS NULL",
     )?;
     let unverified_duplicates = stmt
         .query_map([folder_id], |row| row.get::<_, String>(0))?
@@ -242,6 +206,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         .filter(|path| {
             cfg.rules.iter().any(|rule| {
                 rule.rule.spec == RuleSpec::NoDuplicates
+                    && rule.rule.target == "file"
                     && rule.applies(folder_id, util::file_name(path))
             })
         })
@@ -258,7 +223,7 @@ fn plan(app: &AppHandle, state: &Shared, folder_id: i64) -> Result<DeliveryPlan>
         violations,
         fixes,
         token,
-        undo_available: latest_journal(state, folder)?.is_some(),
+        undo_available: latest_journal(journal_root(state, folder, "delivery"))?.is_some(),
         unverified_duplicates,
     })
 }
@@ -271,58 +236,6 @@ pub fn delivery_plan(
 ) -> Result<DeliveryPlan> {
     let _lock = state.lock_safety();
     plan(&app, &state, folder_id)
-}
-
-fn move_verified(from: &Path, to: &Path, expected: &str) -> Result<()> {
-    if hash(from)? != expected {
-        return Err(Error::msg(format!("File changed: {}", from.display())));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Foundation::ERROR_NOT_SAME_DEVICE;
-        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-
-        let wide = |path: &Path| {
-            path.as_os_str()
-                .encode_wide()
-                .chain(Some(0))
-                .collect::<Vec<_>>()
-        };
-        let (source, destination) = (wide(from), wide(to));
-        // With zero flags the move preserves file metadata and refuses to replace a destination.
-        if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) } != 0 {
-            return Ok(());
-        }
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(ERROR_NOT_SAME_DEVICE as i32) {
-            return Err(error.into());
-        }
-    }
-    let parent = to
-        .parent()
-        .ok_or_else(|| Error::msg("Invalid delivery destination"))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    std::io::copy(&mut File::open(from)?, &mut temporary)?;
-    temporary.as_file().sync_all()?;
-    if hash(temporary.path())? != expected || hash(from)? != expected {
-        return Err(Error::msg(format!(
-            "File changed while copying: {}",
-            from.display()
-        )));
-    }
-    temporary
-        .persist_noclobber(to)
-        .map_err(|error| error.error)?;
-    fs::remove_file(from)?;
-    Ok(())
-}
-
-fn location(root: &Path, path: &Path) -> Result<PathBuf> {
-    let relative = path
-        .strip_prefix(root)
-        .map_err(|_| Error::msg("Fix path exceeds the watched folder"))?;
-    checked_path(root, relative)
 }
 
 #[tauri::command(async)]
@@ -344,39 +257,8 @@ pub fn delivery_apply(
         .folder_by_id(folder_id)
         .ok_or_else(|| Error::msg("Watched folder changed"))?;
     let root = validate_root(&state, Path::new(&folder.path))?;
-    let parent = journal_root(&state, folder);
-    fs::create_dir_all(&parent)?;
-    let staged = tempfile::tempdir_in(&parent)?;
-    let folder_journal = parent.join(format!(
-        "{:020}-{}",
-        util::now_ms(),
-        staged
-            .path()
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-    ));
-    let journal = Journal {
-        root,
-        fixes: proposal.fixes,
-    };
-    fs::write(
-        staged.path().join("manifest.json"),
-        serde_json::to_vec(&journal)?,
-    )?;
-    fs::rename(staged.path(), &folder_journal)?;
-
-    let result = (|| {
-        for (index, fix) in journal.fixes.iter().enumerate() {
-            let source = location(&journal.root, &fix.source)?;
-            let target = match &fix.destination {
-                Some(target) => location(&journal.root, target)?,
-                None => folder_journal.join(index.to_string()),
-            };
-            move_verified(&source, &target, &fix.hash)?;
-        }
-        Ok(())
-    })();
+    let parent = journal_root(&state, folder, "delivery");
+    let result = quarantine::apply(root, parent, proposal.fixes, &Default::default());
     contract::scan_in_background(app, state.inner().clone());
     result
 }
@@ -388,68 +270,9 @@ pub fn delivery_undo(app: AppHandle, state: State<'_, Shared>, folder_id: i64) -
     let folder = cfg
         .folder_by_id(folder_id)
         .ok_or_else(|| Error::msg("Choose an enabled watched folder"))?;
-    let folder_journal =
-        latest_journal(&state, folder)?.ok_or_else(|| Error::msg("No delivery fixes to undo"))?;
-    let journal: Journal =
-        serde_json::from_slice(&fs::read(folder_journal.join("manifest.json"))?)?;
-    if validate_root(&state, Path::new(&folder.path))? != journal.root {
-        return Err(Error::msg("The original delivery folder has changed"));
-    }
-    let result = (|| {
-        for (index, fix) in journal.fixes.iter().enumerate().rev() {
-            let original = location(&journal.root, &fix.source)?;
-            let target = match &fix.destination {
-                Some(target) => location(&journal.root, target)?,
-                None => folder_journal.join(index.to_string()),
-            };
-            if !target.try_exists()? {
-                if hash(&original).is_ok_and(|digest| digest == fix.hash) {
-                    continue;
-                }
-                return Err(Error::msg(format!(
-                    "Recovery copy unavailable: {}",
-                    original.display()
-                )));
-            }
-            if original.try_exists()? {
-                if hash(&original)? == fix.hash && hash(&target)? == fix.hash {
-                    // Both copies can exist if an interrupted cross-volume move finished copying.
-                    fs::remove_file(target)?;
-                    continue;
-                }
-                return Err(Error::msg(format!(
-                    "Undo would overwrite {}",
-                    original.display()
-                )));
-            }
-            move_verified(&target, &original, &fix.hash)?;
-        }
-        fs::remove_dir_all(folder_journal)?;
-        Ok(())
-    })();
+    let folder_journal = latest_journal(journal_root(&state, folder, "delivery"))?
+        .ok_or_else(|| Error::msg("No delivery fixes to undo"))?;
+    let result = quarantine::undo(&state, folder, folder_journal);
     contract::scan_in_background(app, state.inner().clone());
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn verified_move_refuses_changes_and_occupied_destinations() {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("source.txt");
-        let target = temp.path().join("target.txt");
-        fs::write(&source, b"to be moved").unwrap();
-        let expected = hash(&source).unwrap();
-        assert!(move_verified(&source, &target, "wrong hash").is_err());
-        fs::write(&target, b"keep me").unwrap();
-        assert!(move_verified(&source, &target, &expected).is_err());
-        assert_eq!(fs::read(&target).unwrap(), b"keep me");
-        fs::remove_file(&target).unwrap();
-        move_verified(&source, &target, &expected).unwrap();
-        assert!(!source.exists());
-        move_verified(&target, &source, &expected).unwrap();
-        assert_eq!(fs::read(source).unwrap(), b"to be moved");
-    }
 }

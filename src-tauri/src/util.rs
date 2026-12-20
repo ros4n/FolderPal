@@ -32,6 +32,9 @@ pub fn file_name(path: &str) -> &str {
 }
 
 pub fn parent(path: &str) -> &str {
+    if path.as_bytes().get(2) == Some(&92) && !path[3..].contains(char::from(92)) {
+        return &path[..3];
+    }
     path.rfind('\\').map(|i| &path[..i]).unwrap_or("")
 }
 

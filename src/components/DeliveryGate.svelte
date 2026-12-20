@@ -61,7 +61,7 @@
   <h2 class="mb-1 text-base font-semibold text-white">Delivery gate</h2>
   <p class="helper-text mb-3">Check an enabled folder against its contract before sending it.</p>
   <div class="card space-y-3 p-4">
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="toolbar">
       <select class="input max-w-full" aria-label="Delivery folder" value={folderId} onchange={(e) => picked = Number(e.currentTarget.value)} disabled={busy || !folders.length}>
         {#each folders as folder (folder.id)}<option value={folder.id}>{folder.path}</option>{/each}
       </select>

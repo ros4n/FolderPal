@@ -85,7 +85,7 @@ pub(crate) fn decode<const N: usize>(text: &str) -> Result<[u8; N]> {
     Ok(result)
 }
 
-fn signing_key(directory: &Path) -> Result<SigningKey> {
+pub(crate) fn signing_key(directory: &Path) -> Result<SigningKey> {
     let path = directory.join("report-ed25519.key");
     if !path.exists() {
         let mut key = [0; 32];
@@ -368,9 +368,7 @@ pub fn export_delivery_report(
     template: ReportTemplate,
 ) -> Result<String> {
     let _lock = state.lock_safety();
-    if !brand.trim().is_empty() || template != ReportTemplate::Midnight {
-        crate::pro::require(&state)?;
-    }
+    crate::pro::require(&state)?;
     if !path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))

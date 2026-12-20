@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  let menu = $state(false);
+  async function explorer(enabled: boolean | null) {
+    const value = await attempt(() => invoke<boolean>("explorer_menu", { enabled }));
+    if (value !== undefined) menu = value;
+  }
+  void explorer(null);
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, type Settings } from "../lib/api";
   import { app, attempt, refreshStatus, toast } from "../lib/store.svelte";
@@ -55,7 +62,10 @@
     await attempt(async () => {
       const pdf = await open({ title: "Select the delivery PDF", filters: [{ name: "PDF", extensions: ["pdf"] }] });
       if (typeof pdf !== "string") return;
-      const signed = await open({ title: "Select the signed manifest", filters: [{ name: "Manifest", extensions: ["json"] }] });
+      const signed = await open({
+        title: "Select the signed manifest",
+        filters: [{ name: "Manifest", extensions: ["json"] }],
+      });
       if (typeof signed !== "string") return;
       fingerprint = await api.verifyDeliveryReport(signed, pdf);
       toast("Signature and PDF hash verified");
@@ -64,10 +74,58 @@
   }
 </script>
 
-<div class="h-full overflow-y-auto p-6">
-  <h2 class="mb-4 text-base font-semibold text-white">Settings</h2>
+<div class="space-y-5">
+  <section class="card space-y-3 p-4">
+    <div class="toolbar justify-between">
+      <h2>FolderPal Pro</h2>
+      {#if app.pro?.active}
+        <span class="badge bg-emerald-400/10 text-emerald-300">Active</span>
+      {:else}
+        <span class="text-sm font-semibold text-indigo-500">$20 USD · One-time purchase</span>
+      {/if}
+    </div>
+    {#if app.pro?.active}
+      <p class="helper-text">Your payment is verified. All Pro tools are available.</p>
+    {:else}
+      <p class="helper-text">
+        Get session replay, signed and branded reports, duplicate quarantine, backups and session rollback.
+      </p>
+      {#if app.pro?.configured}
+        <form class="space-y-3" onsubmit={activate}>
+          <div class="toolbar">
+            <button class="btn btn-primary" type="button" onclick={() => attempt(() => invoke("buy_pro"))}>
+              Buy Pro for $20
+            </button>
+            <span class="muted text-xs">
+              Pay once through Stripe. Internet access is required for periodic license checks.
+            </span>
+          </div>
+          <div class="toolbar">
+            <input
+              type="password"
+              class="input"
+              aria-label="Pro activation code"
+              placeholder="Paste your activation code after payment"
+              bind:value={license}
+              autocomplete="off"
+              maxlength="80"
+              required
+            />
+            <button class="btn" disabled={activating || !license.trim()}>
+              {activating ? "Verifying…" : "Activate Pro"}
+            </button>
+          </div>
+        </form>
+      {:else}
+        <p class="helper-text">
+          {app.pro ? "Purchases and activation are not available in this build." : "Checking your purchase…"}
+        </p>
+      {/if}
+    {/if}
+  </section>
   {#if settings}
-    <form class="max-w-2xl space-y-4" onsubmit={save}>
+    <form class="space-y-4" onsubmit={save}>
+      <h2>Monitoring</h2>
       <div class="card divide-y divide-slate-800">
         <label class="flex items-center justify-between gap-6 px-4 py-3">
           <span>
@@ -94,8 +152,8 @@
         </label>
         <label class="flex items-center justify-between gap-6 px-4 py-3">
           <span>
-            <span class="block font-medium text-slate-100">Duplicate check size limit (MB)</span>
-            <span class="helper-text">FolderPal tracks larger files and skips them during duplicate checks.</span>
+            <span class="block font-medium text-slate-100">Duplicate rule size limit (MiB)</span>
+            <span class="helper-text">Larger files stay in the catalog. Use Duplicates to compare them manually.</span>
           </span>
           <input type="number" class="input w-28" min="1" step="1" bind:value={settings.maxHashMb} required />
         </label>
@@ -104,35 +162,34 @@
       <label class="block">
         <span class="field-title">Ignored names</span>
         <span class="helper-text mb-2">Enter one name or pattern per line. Use * and ? as wildcards.</span>
-        <textarea class="input h-48 font-mono" bind:value={ignoreText} spellcheck="false"></textarea>
-        <span class="helper-text">
-          Matching files and folders are excluded from tracking and rule checks.
-        </span>
+        <textarea class="input h-32 font-mono" bind:value={ignoreText} spellcheck="false"></textarea>
+        <span class="helper-text"> Matching files and folders are excluded from tracking and rule checks. </span>
       </label>
 
       <button class="btn btn-primary" disabled={saving}>Save settings</button>
     </form>
   {/if}
-  <section class="card mt-5 max-w-2xl space-y-2 p-4">
-    <h2 class="font-medium">Delivery report verification</h2>
-    <button class="btn" disabled={verifying} onclick={verifyReport}>{verifying ? "Verifying…" : "Verify signed PDF"}</button>
-    {#if fingerprint}
-      <p class="selectable break-all text-xs">Signer fingerprint {fingerprint}. Compare it with the signer’s trusted fingerprint.</p>
-    {/if}
+  <section class="card p-4">
+    <label class="flex items-center justify-between gap-6">
+      <span>
+        <span class="block font-medium text-slate-100">Show FolderPal in File Explorer</span>
+        <span class="helper-text">
+          Adds Search, Rules, Duplicates and Backup for this Windows account. On Windows 11 choose Show more options.
+          Changes apply immediately.
+        </span>
+      </span>
+      <input type="checkbox" checked={menu} onchange={(e) => void explorer(e.currentTarget.checked)} />
+    </label>
   </section>
-  <section class="card mt-5 max-w-2xl space-y-2 p-4">
-    <h2 class="font-medium">FolderPal Pro</h2>
-    {#if app.pro?.active}
-      <p class="helper-text">{app.pro.configured ? "Your license is active." : "Pro features are enabled in this development build."}</p>
-    {:else if app.pro?.configured}
-      <form class="space-y-2" onsubmit={activate}>
-        <label class="block"><span class="helper-text">Paste your signed Pro license</span>
-          <textarea class="input h-24 font-mono" bind:value={license} maxlength="4096" required spellcheck="false"></textarea>
-        </label>
-        <button class="btn btn-primary" disabled={activating}>Activate Pro</button>
-      </form>
-    {:else if app.pro}
-      <p class="helper-text">Pro activation is unavailable in this build.</p>
+  <section class="card space-y-2 p-4">
+    <h2 class="font-medium">Delivery report verification</h2>
+    <button class="btn" disabled={verifying} onclick={verifyReport}>
+      {verifying ? "Verifying…" : "Verify signed PDF"}
+    </button>
+    {#if fingerprint}
+      <p class="selectable break-all text-xs">
+        Signer fingerprint {fingerprint}. Compare it with the signer’s trusted fingerprint.
+      </p>
     {/if}
   </section>
 </div>

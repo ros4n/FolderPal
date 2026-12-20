@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { invoke } from "@tauri-apps/api/core";
+  import { open, save } from "@tauri-apps/plugin-dialog";
   import { api, type FolderInfo, type Rule } from "../lib/api";
   import { askConfirm } from "../lib/confirm.svelte";
   import RuleEditor from "../components/RuleEditor.svelte";
@@ -10,6 +11,43 @@
   let rules = $state<Rule[]>([]);
   let editing = $state<{ rule: Rule | null } | null>(null);
 
+  type Pack = { folders: { id: number; path: string }[]; rules: Rule[] };
+  let pack = $state<Pack | null>(null);
+  let mapping = $state<Record<number, number>>({});
+  let importing = $state(false);
+  $effect(() => {
+    if (app.createRule) editing = { rule: null };
+  });
+  async function packFile(output: boolean) {
+    const filters = [{ name: "Rule pack", extensions: ["json"] }];
+    const path = output ? await save({ filters, defaultPath: "rules.json" }) : await open({ filters });
+    if (typeof path !== "string") return;
+    const result = await attempt(() => invoke<Pack>("rule_pack", { path, export: output }));
+    if (!result) return;
+    if (output) {
+      toast("Rule pack exported");
+      return;
+    }
+    mapping = {};
+    for (const f of result.folders) mapping[f.id] = folders.find((x) => x.path === f.path)?.id ?? 0;
+    pack = result;
+  }
+  async function importRules() {
+    if (!pack) return;
+    importing = true;
+    const mapped = $state.snapshot(pack.rules).map((rule) => ({
+      ...rule,
+      id: null,
+      folderId: rule.folderId === null ? null : mapping[rule.folderId],
+    }));
+    await attempt(async () => {
+      await invoke("import_rules", { rules: mapped });
+      pack = null;
+      toast("Rules imported");
+    });
+    importing = false;
+    await loadRules();
+  }
   const folders = $derived(app.status?.folders ?? []);
 
   const sourceLabel: Record<FolderInfo["source"], string> = {
@@ -50,8 +88,10 @@
   }
 
   async function scan(folderId: number | null) {
-    await attempt(() => api.scanFolders(folderId));
-    toast("Scan finished");
+    await attempt(async () => {
+      await api.scanFolders(folderId);
+      toast("Scan finished");
+    });
   }
 
   async function toggleRule(rule: Rule) {
@@ -77,9 +117,9 @@
   }
 </script>
 
-<div class="h-full space-y-6 overflow-y-auto p-6">
+<div class="space-y-6">
   <section>
-    <div class="mb-3 flex items-center justify-between">
+    <div class="toolbar mb-3 justify-between">
       <div>
         <h2 class="text-base font-semibold text-white">Watched folders</h2>
         <p class="helper-text">FolderPal tracks changes and checks rules in these folders.</p>
@@ -94,9 +134,11 @@
 
     <div class="card divide-y divide-slate-800">
       {#each folders as folder (folder.id)}
-        <div class="flex items-center gap-4 px-4 py-3">
+        <div class="flex flex-wrap items-center gap-4 px-4 py-3">
           <div class="min-w-0 flex-1">
-            <div class="selectable truncate font-medium {folder.enabled ? 'text-slate-100' : 'text-slate-500'}">{folder.path}</div>
+            <div class="selectable truncate font-medium {folder.enabled ? 'text-slate-100' : 'text-slate-500'}">
+              {folder.path}
+            </div>
             <div class="muted mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
               {#if !folder.exists}
                 <span class="text-rose-300">Folder is missing</span>
@@ -129,7 +171,13 @@
             />
             Watching
           </label>
-          <button class="btn btn-sm" onclick={() => attempt(() => api.revealPath(folder.path))} disabled={!folder.exists}>Open</button>
+          <button
+            class="btn btn-sm"
+            onclick={() => attempt(() => api.revealPath(folder.path))}
+            disabled={!folder.exists}
+          >
+            Open
+          </button>
           <button class="btn btn-danger btn-sm" onclick={() => removeFolder(folder)}>Remove</button>
         </div>
       {:else}
@@ -141,15 +189,48 @@
   <DeliveryGate folders={folders.filter((folder) => folder.enabled && folder.exists)} />
 
   <section>
-    <div class="mb-3 flex items-center justify-between">
+    <div class="toolbar mb-3 justify-between">
       <div>
         <h2 class="text-base font-semibold text-white">Contract rules</h2>
         <p class="helper-text">Rules flag files that fail a check when they appear or change.</p>
       </div>
-      <button class="btn btn-primary" onclick={() => (editing = { rule: null })}>New rule</button>
+      <div class="toolbar">
+        <button class="btn" onclick={() => packFile(true)}>Export rules</button>
+        <button class="btn" onclick={() => packFile(false)}>Import pack</button>
+        <button class="btn btn-primary" onclick={() => (editing = { rule: null })}>New rule</button>
+      </div>
     </div>
 
     <div class="card divide-y divide-slate-800">
+      {#if pack}
+        <div class="space-y-3 p-4">
+          <h2>Preview · {pack.rules.length} new rules</h2>
+          {#each pack.folders as source}
+            {#if pack.rules.some((r) => r.folderId === source.id)}
+              <label>
+                {source.path}<select class="input" bind:value={mapping[source.id]}>
+                  <option value={0}>Map to watched folder…</option>{#each folders as f}<option value={f.id}>
+                      {f.path}
+                    </option>{/each}
+                </select>
+              </label>
+            {/if}
+          {/each}
+          {#each pack.rules as r}<p>
+              {r.name} · {r.target} · {describeSpec(r.spec)} · {r.folderId === null
+                ? "All folders"
+                : folderName(mapping[r.folderId])}
+            </p>{/each}
+          <button
+            class="btn btn-primary"
+            disabled={importing || pack.rules.some((r) => r.folderId !== null && !mapping[r.folderId])}
+            onclick={importRules}
+          >
+            Import rules
+          </button>
+          <button class="btn" disabled={importing} onclick={() => (pack = null)}>Cancel</button>
+        </div>
+      {/if}
       {#each rules as rule (rule.id)}
         <div class="flex items-center gap-4 px-4 py-3 {rule.enabled ? '' : 'opacity-50'}">
           <input
@@ -165,16 +246,16 @@
               <span class="badge {severityStyle[rule.severity]}">{rule.severity}</span>
             </div>
             <div class="muted selectable mt-0.5 truncate text-xs">
-              {describeSpec(rule.spec)}{rule.scope ? ` · only ${rule.scope}` : ""} · {folderName(rule.folderId)}
+              {rule.target} · {describeSpec(rule.spec)}{rule.scope ? ` · only ${rule.scope}` : ""} · {folderName(
+                rule.folderId,
+              )}
             </div>
           </div>
           <button class="btn btn-sm" onclick={() => (editing = { rule })}>Edit</button>
           <button class="btn btn-danger btn-sm" onclick={() => deleteRule(rule)}>Delete</button>
         </div>
       {:else}
-        <p class="empty-copy px-4 py-10">
-          Create a rule to choose which files to flag.
-        </p>
+        <p class="empty-copy px-4 py-10">Create a rule to choose which files to flag.</p>
       {/each}
     </div>
   </section>
@@ -185,6 +266,7 @@
     rule={editing.rule}
     {folders}
     onclose={(saved) => {
+      app.createRule = false;
       editing = null;
       if (saved) void loadRules();
     }}

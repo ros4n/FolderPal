@@ -16,7 +16,8 @@ const SETTLE: Duration = Duration::from_millis(600);
 /// How long a delete waits for a matching create that turns it into a move or an in-place save.
 const DELETE_GRACE: Duration = Duration::from_millis(350);
 
-const DOWNLOAD_TEMP_EXTENSIONS: [&str; 5] = ["crdownload", "part", "partial", "download", "opdownload"];
+const DOWNLOAD_TEMP_EXTENSIONS: [&str; 5] =
+    ["crdownload", "part", "partial", "download", "opdownload"];
 
 pub struct Pending {
     change: FsChange,
@@ -24,7 +25,8 @@ pub struct Pending {
 }
 
 fn is_download_temp(path: &str) -> bool {
-    util::extension(util::file_name(path)).is_some_and(|ext| DOWNLOAD_TEMP_EXTENSIONS.contains(&ext.as_str()))
+    util::extension(util::file_name(path))
+        .is_some_and(|ext| DOWNLOAD_TEMP_EXTENSIONS.contains(&ext.as_str()))
 }
 
 /// Drops changes outside watched folders and reinterprets renames that cross the boundary of
@@ -66,7 +68,9 @@ pub fn normalize(cfg: &Config, mut change: FsChange) -> Option<FsChange> {
 }
 
 fn position(pending: &[Pending], path: &str) -> Option<usize> {
-    pending.iter().position(|p| util::eq_path(&p.change.path, path))
+    pending
+        .iter()
+        .position(|p| util::eq_path(&p.change.path, path))
 }
 
 /// Folds a new change into the pending set and returns the changes that are ready right now.
@@ -87,12 +91,16 @@ pub fn coalesce(pending: &mut Vec<Pending>, change: FsChange, now: Instant) -> V
                 return ready;
             }
             // The standard watcher reports a move between directories as delete + create.
-            let moved_from = (change.kind == ChangeKind::Created && change.source == Source::Notify)
+            let moved_from = (change.kind == ChangeKind::Created
+                && change.source == Source::Notify)
                 .then(|| {
                     pending.iter().position(|p| {
                         p.change.kind == ChangeKind::Deleted
                             && p.change.source == Source::Notify
-                            && util::eq_path(util::file_name(&p.change.path), util::file_name(&change.path))
+                            && util::eq_path(
+                                util::file_name(&p.change.path),
+                                util::file_name(&change.path),
+                            )
                     })
                 })
                 .flatten();
@@ -114,7 +122,10 @@ pub fn coalesce(pending: &mut Vec<Pending>, change: FsChange, now: Instant) -> V
         ChangeKind::Deleted => {
             let superseded = position(pending, &change.path).map(|i| pending.remove(i).change.kind);
             // A file created and deleted within the settle window never mattered.
-            if !matches!(superseded, Some(ChangeKind::Created | ChangeKind::Downloaded)) {
+            if !matches!(
+                superseded,
+                Some(ChangeKind::Created | ChangeKind::Downloaded)
+            ) {
                 pending.push(Pending {
                     change,
                     due: now + DELETE_GRACE,
@@ -198,21 +209,38 @@ pub async fn run(app: AppHandle, state: Shared, mut rx: UnboundedReceiver<FsChan
                 }
             } => take_due(&mut pending, Instant::now()),
         };
-        for change in ready {
-            let (app, state) = (app.clone(), state.clone());
-            let outcome = tauri::async_runtime::spawn_blocking(move || process(&app, &state, change)).await;
-            if let Ok(Err(err)) = outcome {
-                eprintln!("failed to process change: {err}");
-            }
+        if ready.is_empty() {
+            continue;
         }
+        let (app, state) = (app.clone(), state.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _work = state.lock_contract();
+            for change in ready {
+                if let Err(err) = process(&app, &state, change) {
+                    eprintln!("failed to process change: {err}")
+                }
+            }
+            match contract::finish_batch(&state, &state.config()) {
+                Ok(delta) => contract::announce(&app, &state, &delta, None),
+                Err(e) => eprintln!("Folder checks failed: {e}"),
+            }
+            let _ = app.emit("catalog-changed", ());
+        })
+        .await;
     }
 }
 
 fn process(app: &AppHandle, state: &Shared, change: FsChange) -> Result<()> {
-    let _work = state.lock_contract();
     let cfg = state.config();
-    let meta = fs::metadata(&change.path).ok();
-    let is_dir = meta.as_ref().map(|m| m.is_dir()).or(change.is_dir).unwrap_or(false);
+    let meta = fs::symlink_metadata(&change.path).ok();
+    if meta.as_ref().is_some_and(|m| !crate::safety::ordinary(m)) {
+        return Ok(());
+    }
+    let is_dir = meta
+        .as_ref()
+        .map(|m| m.is_dir())
+        .or(change.is_dir)
+        .unwrap_or(false);
     let mut kind = change.kind;
     if is_dir && kind == ChangeKind::Modified {
         return Ok(());
@@ -245,7 +273,12 @@ fn process(app: &AppHandle, state: &Shared, change: FsChange) -> Result<()> {
             id: 0,
             session_id,
             folder_id: folder
-                .or_else(|| change.old_path.as_deref().and_then(|old| cfg.folder_for(old)))
+                .or_else(|| {
+                    change
+                        .old_path
+                        .as_deref()
+                        .and_then(|old| cfg.folder_for(old))
+                })
                 .map(|f| f.id),
             kind: kind.as_str().to_string(),
             path: change.path.clone(),
@@ -266,7 +299,7 @@ fn process(app: &AppHandle, state: &Shared, change: FsChange) -> Result<()> {
         }
     }
 
-    let delta = contract::apply_change(
+    let delta = contract::apply_pending(
         state,
         &cfg,
         Observed {
@@ -325,7 +358,12 @@ mod tests {
         assert!(coalesce(&mut pending, notify(ChangeKind::Created, r"D:\w\a.txt"), t0).is_empty());
         for ms in [100, 200, 300] {
             let at = t0 + Duration::from_millis(ms);
-            assert!(coalesce(&mut pending, notify(ChangeKind::Modified, r"d:\W\A.txt"), at).is_empty());
+            assert!(coalesce(
+                &mut pending,
+                notify(ChangeKind::Modified, r"d:\W\A.txt"),
+                at
+            )
+            .is_empty());
         }
         assert!(take_due(&mut pending, t0 + Duration::from_millis(800)).is_empty());
         let due = take_due(&mut pending, t0 + Duration::from_millis(901));
@@ -336,8 +374,16 @@ mod tests {
     #[test]
     fn delete_then_create_elsewhere_becomes_a_move() {
         let (mut pending, t0) = (Vec::new(), Instant::now());
-        coalesce(&mut pending, notify(ChangeKind::Deleted, r"D:\w\a\doc.txt"), t0);
-        let ready = coalesce(&mut pending, notify(ChangeKind::Created, r"D:\w\b\doc.txt"), t0);
+        coalesce(
+            &mut pending,
+            notify(ChangeKind::Deleted, r"D:\w\a\doc.txt"),
+            t0,
+        );
+        let ready = coalesce(
+            &mut pending,
+            notify(ChangeKind::Created, r"D:\w\b\doc.txt"),
+            t0,
+        );
         assert_eq!(kinds(&ready), [ChangeKind::Moved]);
         assert_eq!(ready[0].old_path.as_deref(), Some(r"D:\w\a\doc.txt"));
         assert!(pending.is_empty());
@@ -346,8 +392,16 @@ mod tests {
     #[test]
     fn delete_then_recreate_same_path_is_a_modification() {
         let (mut pending, t0) = (Vec::new(), Instant::now());
-        coalesce(&mut pending, notify(ChangeKind::Deleted, r"D:\w\doc.txt"), t0);
-        coalesce(&mut pending, notify(ChangeKind::Created, r"D:\w\doc.txt"), t0);
+        coalesce(
+            &mut pending,
+            notify(ChangeKind::Deleted, r"D:\w\doc.txt"),
+            t0,
+        );
+        coalesce(
+            &mut pending,
+            notify(ChangeKind::Created, r"D:\w\doc.txt"),
+            t0,
+        );
         let due = take_due(&mut pending, t0 + Duration::from_secs(1));
         assert_eq!(kinds(&due), [ChangeKind::Modified]);
     }
@@ -355,9 +409,16 @@ mod tests {
     #[test]
     fn lone_delete_is_released_after_the_grace_period() {
         let (mut pending, t0) = (Vec::new(), Instant::now());
-        coalesce(&mut pending, notify(ChangeKind::Deleted, r"D:\w\doc.txt"), t0);
+        coalesce(
+            &mut pending,
+            notify(ChangeKind::Deleted, r"D:\w\doc.txt"),
+            t0,
+        );
         assert!(take_due(&mut pending, t0 + Duration::from_millis(300)).is_empty());
-        assert_eq!(kinds(&take_due(&mut pending, t0 + Duration::from_millis(351))), [ChangeKind::Deleted]);
+        assert_eq!(
+            kinds(&take_due(&mut pending, t0 + Duration::from_millis(351))),
+            [ChangeKind::Deleted]
+        );
     }
 
     #[test]
@@ -371,7 +432,11 @@ mod tests {
     #[test]
     fn create_then_quick_rename_reports_the_final_name_as_created() {
         let (mut pending, t0) = (Vec::new(), Instant::now());
-        coalesce(&mut pending, notify(ChangeKind::Created, r"D:\w\New Text Document.txt"), t0);
+        coalesce(
+            &mut pending,
+            notify(ChangeKind::Created, r"D:\w\New Text Document.txt"),
+            t0,
+        );
         let rename = change(
             ChangeKind::Renamed,
             r"D:\w\notes.txt",
@@ -395,23 +460,46 @@ mod tests {
 
         let downloaded = normalize(
             &cfg,
-            usn(ChangeKind::Renamed, r"D:\w\setup.zip", Some(r"D:\w\Unconfirmed 12.crdownload")),
+            usn(
+                ChangeKind::Renamed,
+                r"D:\w\setup.zip",
+                Some(r"D:\w\Unconfirmed 12.crdownload"),
+            ),
         )
         .unwrap();
         assert_eq!(downloaded.kind, ChangeKind::Downloaded);
         assert!(downloaded.old_path.is_none());
 
-        let saved = normalize(&cfg, usn(ChangeKind::Renamed, r"D:\w\a.docx", Some(r"D:\w\a1b2.tmp"))).unwrap();
+        let saved = normalize(
+            &cfg,
+            usn(ChangeKind::Renamed, r"D:\w\a.docx", Some(r"D:\w\a1b2.tmp")),
+        )
+        .unwrap();
         assert_eq!(saved.kind, ChangeKind::Created);
 
-        let hidden = normalize(&cfg, usn(ChangeKind::Renamed, r"D:\w\a1b2.tmp", Some(r"D:\w\a.docx"))).unwrap();
-        assert_eq!((hidden.kind, hidden.path.as_str()), (ChangeKind::Deleted, r"D:\w\a.docx"));
+        let hidden = normalize(
+            &cfg,
+            usn(ChangeKind::Renamed, r"D:\w\a1b2.tmp", Some(r"D:\w\a.docx")),
+        )
+        .unwrap();
+        assert_eq!(
+            (hidden.kind, hidden.path.as_str()),
+            (ChangeKind::Deleted, r"D:\w\a.docx")
+        );
 
-        let moved_out = normalize(&cfg, usn(ChangeKind::Renamed, r"D:\other\a.txt", Some(r"D:\w\a.txt"))).unwrap();
+        let moved_out = normalize(
+            &cfg,
+            usn(ChangeKind::Renamed, r"D:\other\a.txt", Some(r"D:\w\a.txt")),
+        )
+        .unwrap();
         assert_eq!(moved_out.kind, ChangeKind::Moved);
         assert_eq!(moved_out.old_path.as_deref(), Some(r"D:\w\a.txt"));
 
-        let moved_in = normalize(&cfg, usn(ChangeKind::Renamed, r"D:\w\a.txt", Some(r"D:\other\a.txt"))).unwrap();
+        let moved_in = normalize(
+            &cfg,
+            usn(ChangeKind::Renamed, r"D:\w\a.txt", Some(r"D:\other\a.txt")),
+        )
+        .unwrap();
         assert_eq!(moved_in.kind, ChangeKind::Moved);
     }
 }

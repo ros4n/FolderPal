@@ -109,6 +109,35 @@ pub fn init(conn: &Connection) -> Result<()> {
     if version < 1 {
         conn.execute_batch(&format!("BEGIN;{SCHEMA}PRAGMA user_version = 1;COMMIT;"))?;
     }
+    if version < 2 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(include_str!("catalog.sql"))?;
+        let paths = tx
+            .prepare("SELECT path FROM files")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for path in paths {
+            let name = util::file_name(&path);
+            tx.execute(
+                "UPDATE files SET parent_path=?,name=?,extension=? WHERE path=?",
+                params![util::parent(&path), name, util::extension(name), path],
+            )?;
+        }
+        crate::catalog::rollup(&tx)?;
+        if tx
+            .execute_batch(
+                "CREATE VIRTUAL TABLE files_fts USING fts5(name,path,tokenize='trigram')",
+            )
+            .is_ok()
+        {
+            tx.execute_batch("INSERT INTO files_fts(rowid,name,path) SELECT rowid,name,path FROM files;
+            CREATE TRIGGER search_add AFTER INSERT ON files BEGIN INSERT INTO files_fts(rowid,name,path) VALUES(new.rowid,new.name,new.path); END;
+            CREATE TRIGGER search_remove AFTER DELETE ON files BEGIN DELETE FROM files_fts WHERE rowid=old.rowid; END;
+            CREATE TRIGGER search_edit AFTER UPDATE OF path,name ON files BEGIN DELETE FROM files_fts WHERE rowid=old.rowid; INSERT INTO files_fts(rowid,name,path) VALUES(new.rowid,new.name,new.path); END;")?;
+        }
+        tx.pragma_update(None, "user_version", 2)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -137,8 +166,8 @@ pub fn load_settings(conn: &Connection) -> Result<Settings> {
 }
 
 pub fn load_folders(conn: &Connection) -> Result<Vec<Folder>> {
-    let mut stmt = conn
-        .prepare("SELECT id, path, recursive, enabled, created_at FROM folders ORDER BY path")?;
+    let mut stmt =
+        conn.prepare("SELECT id, path, recursive, enabled, created_at FROM folders ORDER BY path")?;
     let rows = stmt.query_map([], |r| {
         Ok(Folder {
             id: r.get(0)?,
@@ -153,7 +182,7 @@ pub fn load_folders(conn: &Connection) -> Result<Vec<Folder>> {
 
 pub fn load_rules(conn: &Connection) -> Result<Vec<Rule>> {
     let mut stmt = conn.prepare(
-        "SELECT id, folder_id, name, scope, severity, enabled, spec, created_at
+        "SELECT id, folder_id, name, scope, severity, enabled, spec, created_at,target
          FROM rules ORDER BY name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -167,14 +196,16 @@ pub fn load_rules(conn: &Connection) -> Result<Vec<Rule>> {
             r.get(5)?,
             spec,
             r.get(7)?,
+            r.get(8)?,
         ))
     })?;
     let mut rules = Vec::new();
     for row in rows {
-        let (id, folder_id, name, scope, severity, enabled, spec, created_at) = row?;
+        let (id, folder_id, name, scope, severity, enabled, spec, created_at, target) = row?;
         // A spec this build cannot parse is skipped rather than blocking every other rule.
         if let Ok(spec) = serde_json::from_str(&spec) {
             rules.push(Rule {
+                target,
                 id,
                 folder_id,
                 name,
@@ -417,7 +448,44 @@ mod tests {
         insert_event(&conn, &mut event(1, r"D:\work\budget.xlsx", None)).unwrap();
         conn.execute("DELETE FROM file_events WHERE session_id = 1", [])
             .unwrap();
-        conn.execute("DELETE FROM sessions WHERE id = 1", []).unwrap();
+        conn.execute("DELETE FROM sessions WHERE id = 1", [])
+            .unwrap();
         assert!(search(&conn, "budget").is_empty());
+    }
+}
+
+#[test]
+fn migration() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(SCHEMA).unwrap();
+    c.execute_batch(r"PRAGMA user_version=1;INSERT INTO folders VALUES(1,'D:\docs',1,1,0);INSERT INTO file_index VALUES('D:\docs\hello.TXT',1,3,0,0,NULL);").unwrap();
+    init(&c).unwrap();
+    init(&c).unwrap();
+    assert!(c.prepare(r"SELECT 1 FROM files WHERE parent_path='D:\docs' AND name='hello.TXT' AND extension='txt' AND is_dir=0").unwrap().exists([]).unwrap());
+    assert!(c
+        .prepare("SELECT 1 FROM files_fts WHERE files_fts MATCH 'ell'")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    if let Ok(p) = std::env::var("FOLDERPAL_TEST_COPY") {
+        let copy = Connection::open(p).unwrap();
+        let n: i64 = copy
+            .query_row("SELECT count(*) FROM file_index", [], |r| r.get(0))
+            .unwrap();
+        init(&copy).unwrap();
+        assert_eq!(
+            copy.query_row(
+                "SELECT count(*) FROM files WHERE name IS NOT NULL AND is_dir=0",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            n
+        );
+        assert_eq!(
+            copy.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
     }
 }

@@ -1,8 +1,16 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type FolderInfo, type PatternCheck, type Rule, type RuleInput, type RuleSpec, type Severity } from "../lib/api";
+  import {
+    api,
+    type FolderInfo,
+    type PatternCheck,
+    type Rule,
+    type RuleInput,
+    type RuleSpec,
+    type Severity,
+  } from "../lib/api";
   import { ruleTypeLabel } from "../lib/format";
-  import { attempt } from "../lib/store.svelte";
+  import { app, attempt } from "../lib/store.svelte";
 
   interface Props {
     rule: Rule | null;
@@ -25,6 +33,9 @@
   }
 
   const templates: Template[] = [
+    { label: "No empty folders", name: "No empty folders", type: "no_empty_folders" },
+    { label: "Recent files", name: "Updated in 30 days", type: "max_age" },
+    { label: "Lowercase", name: "Lowercase names", type: "lowercase" },
     { label: "No spaces", name: "No spaces in file names", type: "filename_pattern", pattern: "\\s", mode: "must_not" },
     {
       label: "Date prefix",
@@ -40,8 +51,18 @@
       pattern: "^[a-z0-9]+(_[a-z0-9]+)*(\\.[a-z0-9]+)*$",
       mode: "must",
     },
-    { label: "No executables", name: "No executables or scripts", type: "forbidden_extensions", extensions: "exe, msi, bat, cmd, ps1, vbs, scr" },
-    { label: "Documents only", name: "Documents only", type: "allowed_extensions", extensions: "pdf, docx, xlsx, pptx, txt, md" },
+    {
+      label: "No executables",
+      name: "No executables or scripts",
+      type: "forbidden_extensions",
+      extensions: "exe, msi, bat, cmd, ps1, vbs, scr",
+    },
+    {
+      label: "Documents only",
+      name: "Documents only",
+      type: "allowed_extensions",
+      extensions: "pdf, docx, xlsx, pptx, txt, md",
+    },
     { label: "Max 100 MB", name: "Files up to 100 MB", type: "max_size", sizeMb: 100 },
     { label: "No duplicates", name: "No duplicate files", type: "no_duplicates" },
   ];
@@ -51,18 +72,36 @@
   const spec = initial?.spec;
 
   let name = $state(initial?.name ?? "");
-  let folderId = $state<number | null>(initial?.folderId ?? null);
+  let folderId = $state<number | null>(
+    initial ? initial.folderId : untrack(() => (app.createRule ? app.folder : null)),
+  );
   let scope = $state(initial?.scope ?? "");
   let severity = $state<Severity>(initial?.severity ?? "warning");
   let enabled = $state(initial?.enabled ?? true);
   let type = $state<RuleType>(spec?.type ?? "filename_pattern");
 
-  let pattern = $state(spec?.type === "filename_pattern" ? spec.pattern : "");
+  let target = $state<"folder" | "file">(initial?.target ?? "file");
+  const flexible = $derived(["filename_pattern", "path_pattern", "lowercase", "uppercase"].includes(type));
+  const effective = $derived(
+    flexible
+      ? target
+      : ["required_paths", "forbidden_paths", "min_files", "max_files", "max_total_size", "no_empty_folders"].includes(
+            type,
+          )
+        ? "folder"
+        : "file",
+  );
+  let paths = $state(spec && "paths" in spec ? spec.paths.join("\n") : "");
+  let amount = $state(spec && "count" in spec ? spec.count : spec?.type === "max_age" ? spec.days : 30);
+  let date = $state(
+    new Date(spec?.type === "modified_before" ? spec.timestamp : Date.now()).toISOString().slice(0, 10),
+  );
+  let pattern = $state(spec?.type === "filename_pattern" || spec?.type === "path_pattern" ? spec.pattern : "");
   let mode = $state<"must" | "must_not">(spec?.type === "filename_pattern" ? spec.mode : "must");
   let extensions = $state(
     spec?.type === "allowed_extensions" || spec?.type === "forbidden_extensions" ? spec.extensions.join(", ") : "",
   );
-  let sizeMb = $state(spec?.type === "max_size" ? spec.bytes / (1024 * 1024) : 100);
+  let sizeMb = $state(spec?.type === "max_size" || spec?.type === "max_total_size" ? spec.bytes / (1024 * 1024) : 100);
   let length = $state(spec?.type === "max_name_length" ? spec.length : 80);
   let depth = $state(spec?.type === "max_depth" ? spec.depth : 2);
 
@@ -104,6 +143,26 @@
       .map((e) => e.trim())
       .filter(Boolean);
     switch (type) {
+      case "required_paths":
+      case "forbidden_paths":
+        return {
+          type,
+          paths: paths
+            .split("\n")
+            .map((p) => p.trim())
+            .filter(Boolean),
+        };
+      case "max_files":
+      case "min_files":
+        return { type, count: amount };
+      case "max_total_size":
+        return { type, bytes: Math.round(sizeMb * 1048576) };
+      case "max_age":
+        return { type, days: amount };
+      case "modified_before":
+        return { type, timestamp: +new Date(date) };
+      case "path_pattern":
+        return { type, pattern };
       case "filename_pattern":
         return { type, pattern, mode };
       case "allowed_extensions":
@@ -124,6 +183,7 @@
     event.preventDefault();
     saving = true;
     const input: RuleInput = {
+      target: effective,
       id: initial?.id ?? null,
       folderId,
       name,
@@ -138,8 +198,8 @@
   }
 </script>
 
-<div class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6">
-  <form class="card flex max-h-full w-full max-w-2xl flex-col bg-slate-900" onsubmit={save}>
+<div class="confirm-layer">
+  <form class="card flex max-h-full w-full max-w-2xl flex-col justify-self-center" onsubmit={save}>
     <header class="flex items-center justify-between border-b border-slate-800 px-5 py-3">
       <h2 class="text-base font-semibold text-white">{initial ? "Edit rule" : "New rule"}</h2>
       <button type="button" class="btn btn-ghost btn-sm" onclick={() => onclose(false)}>Close</button>
@@ -182,7 +242,34 @@
       </div>
 
       <div class="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-        {#if type === "filename_pattern"}
+        {#if flexible}
+          <label class="label">
+            Target<select class="input mb-3" bind:value={target}>
+              <option value="file">File</option><option value="folder">Folder</option>
+            </select>
+          </label>
+        {:else}<p class="helper-text mb-2">Target · {effective}</p>{/if}
+        {#if type === "required_paths" || type === "forbidden_paths"}
+          <label>
+            Relative paths, one per line<textarea class="input" rows="3" required bind:value={paths}></textarea>
+          </label>
+        {:else if type === "min_files" || type === "max_files" || type === "max_age"}
+          <label>
+            {type === "max_age" ? "Days since modification" : "Files in watched tree"}<input
+              class="input"
+              type="number"
+              min="0"
+              required
+              bind:value={amount}
+            />
+          </label>
+        {:else if type === "modified_before"}
+          <label>Flag files older than (UTC)<input class="input" type="date" required bind:value={date} /></label>
+        {:else if type === "path_pattern"}
+          <label>Full path regular expression<input class="input" required bind:value={pattern} /></label>
+        {:else if type === "lowercase" || type === "uppercase" || type === "no_empty_folders"}
+          <p>{ruleTypeLabel[type]}</p>
+        {:else if type === "filename_pattern"}
           <div class="grid grid-cols-3 gap-3">
             <label>
               <span class="label">File name</span>
@@ -193,7 +280,13 @@
             </label>
             <label class="col-span-2">
               <span class="label">Regular expression</span>
-              <input class="input font-mono" bind:value={pattern} placeholder="^INV-\d{'{'}4{'}'}\.pdf$" spellcheck="false" required />
+              <input
+                class="input font-mono"
+                bind:value={pattern}
+                placeholder="^INV-\d{'{'}4{'}'}\.pdf$"
+                spellcheck="false"
+                required
+              />
             </label>
             <label class="col-span-3">
               <span class="label">Try a file name</span>
@@ -212,12 +305,20 @@
           </p>
         {:else if type === "allowed_extensions" || type === "forbidden_extensions"}
           <label>
-            <span class="label">{type === "allowed_extensions" ? "Only these extensions" : "Never these extensions"}</span>
-            <input class="input font-mono" bind:value={extensions} placeholder="pdf, docx, xlsx" spellcheck="false" required />
+            <span class="label">
+              {type === "allowed_extensions" ? "Only these extensions" : "Never these extensions"}
+            </span>
+            <input
+              class="input font-mono"
+              bind:value={extensions}
+              placeholder="pdf, docx, xlsx"
+              spellcheck="false"
+              required
+            />
           </label>
-        {:else if type === "max_size"}
+        {:else if type === "max_size" || type === "max_total_size"}
           <label>
-            <span class="label">Largest allowed file (MB)</span>
+            <span class="label">Limit (MiB)</span>
             <input class="input w-40" type="number" min="0" step="any" bind:value={sizeMb} required />
           </label>
         {:else if type === "max_name_length"}
@@ -231,9 +332,7 @@
             <input class="input w-40" type="number" min="0" step="1" bind:value={depth} required />
           </label>
         {:else if type === "no_duplicates"}
-          <p class="muted">
-            When files in a folder have identical contents, FolderPal flags the newer copies.
-          </p>
+          <p class="muted">When files in a folder have identical contents, FolderPal flags the newer copies.</p>
         {:else}
           <p class="helper-text">FolderPal flags empty files.</p>
         {/if}
@@ -241,7 +340,7 @@
 
       <div class="grid grid-cols-2 gap-4">
         <label>
-          <span class="label">Only check files named (optional)</span>
+          <span class="label">Only check names matching (optional)</span>
           <input class="input font-mono" bind:value={scope} placeholder="*.pdf; report_*" spellcheck="false" />
         </label>
         <label>

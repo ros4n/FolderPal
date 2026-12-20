@@ -61,11 +61,40 @@ export const ruleTypeLabel: Record<RuleSpec["type"], string> = {
   not_empty: "No empty files",
   max_name_length: "Maximum name length",
   max_depth: "Maximum folder depth",
+  required_paths: "Required paths",
+  forbidden_paths: "Forbidden paths",
+  max_files: "Maximum file count",
+  min_files: "Minimum file count",
+  max_total_size: "Maximum total size",
+  no_empty_folders: "No empty folders",
+  lowercase: "Lowercase names",
+  uppercase: "Uppercase names",
+  path_pattern: "Path pattern",
+  max_age: "Maximum age",
+  modified_before: "Modified before",
   no_duplicates: "No duplicate content",
 };
 
 export function describeSpec(spec: RuleSpec): string {
   switch (spec.type) {
+    case "required_paths":
+    case "forbidden_paths":
+      return ruleTypeLabel[spec.type] + " · " + spec.paths.join(", ");
+    case "max_files":
+    case "min_files":
+      return ruleTypeLabel[spec.type] + " · " + spec.count;
+    case "max_total_size":
+      return "Total up to " + formatSize(spec.bytes);
+    case "path_pattern":
+      return "Path matches /" + spec.pattern + "/";
+    case "max_age":
+      return "Modified within " + spec.days + " days";
+    case "modified_before":
+      return "Flag changes before " + new Date(spec.timestamp).toLocaleDateString();
+    case "no_empty_folders":
+    case "lowercase":
+    case "uppercase":
+      return ruleTypeLabel[spec.type];
     case "filename_pattern":
       return `${spec.mode === "must" ? "Name must match" : "Name must not match"} /${spec.pattern}/`;
     case "allowed_extensions":

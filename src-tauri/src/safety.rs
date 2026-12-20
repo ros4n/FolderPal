@@ -417,6 +417,7 @@ pub fn rollback_preview(
     undo: bool,
 ) -> Result<Option<RollbackPreview>> {
     let _lock = state.lock_safety();
+    crate::pro::require(&state)?;
     check_session(&state, id)?;
     let source = if undo {
         recovery_path(&state, id)
@@ -509,6 +510,7 @@ pub fn rollback_apply(
     token: String,
 ) -> Result<()> {
     let _lock = state.lock_safety();
+    crate::pro::require(&state)?;
     check_session(&state, id)?;
     let recovery = recovery_path(&state, id);
     let source = if undo {

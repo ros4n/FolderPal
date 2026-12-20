@@ -33,13 +33,12 @@
         <p>{pending.options.message}</p>
       {/if}
       <div class="confirm-actions">
-        <button type="button" class="confirm-cancel" onclick={() => settleConfirm(false)}>
+        <button type="button" class="btn" onclick={() => settleConfirm(false)}>
           {pending.options.cancelLabel ?? "Cancel"}
         </button>
         <button
           type="button"
-          class="confirm-ok"
-          class:danger={pending.options.tone === "danger"}
+          class="btn {pending.options.tone === 'danger' ? 'btn-danger' : 'btn-primary'}"
           bind:this={okButton}
           onclick={() => settleConfirm(true)}
         >

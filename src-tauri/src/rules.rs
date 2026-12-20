@@ -49,13 +49,42 @@ pub fn wildcard_regex(patterns: &str) -> Result<Option<Regex>> {
 
 fn clean_extensions(list: &[String]) -> Vec<String> {
     list.iter()
-        .map(|e| e.trim().trim_start_matches('*').trim_start_matches('.').to_lowercase())
+        .map(|e| {
+            e.trim()
+                .trim_start_matches('*')
+                .trim_start_matches('.')
+                .to_lowercase()
+        })
         .filter(|e| !e.is_empty())
         .collect()
 }
 
 impl CompiledRule {
     pub fn compile(rule: Rule) -> Result<Self> {
+        use RuleSpec::*;
+        let valid = match &rule.spec {
+            RequiredPaths { paths } | ForbiddenPaths { paths } => {
+                rule.target == "folder"
+                    && !paths.is_empty()
+                    && paths.iter().all(|p| {
+                        !p.trim().is_empty()
+                            && std::path::Path::new(p)
+                                .components()
+                                .all(|c| matches!(c, std::path::Component::Normal(_)))
+                    })
+            }
+            MaxFiles { .. } | MinFiles { .. } | MaxTotalSize { .. } | NoEmptyFolders => {
+                rule.target == "folder"
+            }
+            FilenamePattern { .. } | Lowercase | Uppercase | PathPattern { .. } => {
+                matches!(rule.target.as_str(), "file" | "folder")
+            }
+            MaxAge { days } => rule.target == "file" && *days >= 0,
+            _ => rule.target == "file",
+        };
+        if !valid {
+            return Err(Error::msg("Check the rule target and relative paths"));
+        }
         let scope = match rule.scope.as_deref() {
             Some(scope) => wildcard_regex(scope)?,
             None => None,
@@ -63,7 +92,10 @@ impl CompiledRule {
         let mut pattern = None;
         let mut extensions = Vec::new();
         match &rule.spec {
-            RuleSpec::FilenamePattern { pattern: source, .. } => {
+            RuleSpec::PathPattern { pattern: source }
+            | RuleSpec::FilenamePattern {
+                pattern: source, ..
+            } => {
                 if source.trim().is_empty() {
                     return Err(Error::msg("The pattern cannot be empty"));
                 }
@@ -97,14 +129,31 @@ impl CompiledRule {
 
     /// Returns the violation message, or `None` when the file satisfies the rule.
     /// `NoDuplicates` needs the file index and is evaluated by the contract module.
+    pub fn contextual(&self, facts: &Facts, path: &str, mtime: i64) -> Option<String> {
+        use RuleSpec::*;
+        match &self.rule.spec {
+            PathPattern { pattern } => self
+                .pattern
+                .as_ref()
+                .filter(|re| !re.is_match(path))
+                .map(|_| format!("Path must match {pattern}")),
+            MaxAge { days } => (crate::util::now_ms().saturating_sub(mtime)
+                > days.saturating_mul(86_400_000))
+            .then(|| format!("Last modified over {days} days ago")),
+            ModifiedBefore { timestamp } => {
+                (mtime < *timestamp).then(|| "Modified before the freshness cutoff".into())
+            }
+            _ => self.check(facts),
+        }
+    }
     pub fn check(&self, facts: &Facts) -> Option<String> {
         match &self.rule.spec {
             RuleSpec::FilenamePattern { pattern, mode } => {
                 let matched = self.pattern.as_ref()?.is_match(facts.file_name);
                 match (mode, matched) {
-                    (MatchMode::Must, false) => {
-                        Some(format!("Name does not match the required pattern {pattern}"))
-                    }
+                    (MatchMode::Must, false) => Some(format!(
+                        "Name does not match the required pattern {pattern}"
+                    )),
                     (MatchMode::MustNot, true) => {
                         Some(format!("Name matches the forbidden pattern {pattern}"))
                     }
@@ -135,7 +184,8 @@ impl CompiledRule {
             RuleSpec::NotEmpty => (facts.size == 0).then(|| "File is empty".to_string()),
             RuleSpec::MaxNameLength { length } => {
                 let count = facts.file_name.chars().count();
-                (count > *length).then(|| format!("Name is {count} characters long (limit {length})"))
+                (count > *length)
+                    .then(|| format!("Name is {count} characters long (limit {length})"))
             }
             RuleSpec::MaxDepth { depth } => (facts.depth > *depth).then(|| {
                 format!(
@@ -143,7 +193,11 @@ impl CompiledRule {
                     facts.depth
                 )
             }),
-            RuleSpec::NoDuplicates => None,
+            RuleSpec::Lowercase => (facts.file_name.to_lowercase() != facts.file_name)
+                .then(|| "Use lowercase names".into()),
+            RuleSpec::Uppercase => (facts.file_name.to_uppercase() != facts.file_name)
+                .then(|| "Use uppercase names".into()),
+            _ => None,
         }
     }
 }
@@ -154,6 +208,7 @@ mod tests {
 
     fn rule(spec: RuleSpec, scope: Option<&str>) -> CompiledRule {
         CompiledRule::compile(Rule {
+            target: "file".into(),
             id: 1,
             folder_id: None,
             name: "test".into(),
@@ -250,7 +305,9 @@ mod tests {
         assert!(depth.check(&facts("a", 1, 1)).is_none());
         assert!(depth.check(&facts("a", 1, 2)).is_some());
 
-        assert!(rule(RuleSpec::NotEmpty, None).check(&facts("a", 0, 0)).is_some());
+        assert!(rule(RuleSpec::NotEmpty, None)
+            .check(&facts("a", 0, 0))
+            .is_some());
     }
 
     #[test]
@@ -268,6 +325,7 @@ mod tests {
     fn invalid_rules_are_rejected() {
         let bad = |spec| {
             CompiledRule::compile(Rule {
+                target: "file".into(),
                 id: 1,
                 folder_id: None,
                 name: "bad".into(),
