@@ -8,6 +8,26 @@ FolderPal is a Windows desktop app that records file changes during work session
 - **Folder contracts** check filename patterns, allowed or forbidden extensions, file size, empty files, filename length, folder depth, and duplicate content. Apply a rule to one watched folder or to all watched folders.
 - **Live monitoring** can use the NTFS USN change journal when available and falls back to the standard filesystem watcher. Session history and settings are stored locally in SQLite.
 
+## Screenshots
+
+These show FolderPal on Windows with sample files.
+
+**History: every change in a work session**
+
+![Session history listing created, modified and renamed files](docs/screenshots/history.png)
+
+**Alerts: files that break a folder's rules**
+
+![Four open violations, including an empty file and a duplicate](docs/screenshots/alerts.png)
+
+**Folders: watched folders, delivery check and rules**
+
+![Watched folders with their contract rules](docs/screenshots/folders.png)
+
+**The timer, while a session is running**
+
+<img src="docs/screenshots/timer.png" width="390" alt="Session timer with recent file activity">
+
 ## Getting started
 
 1. Open **Folders** and add a folder to watch. Enable recursive monitoring if you want to include subfolders.
